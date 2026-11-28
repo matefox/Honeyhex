@@ -1,0 +1,119 @@
+class_name LevelGen
+## Bölümleri kodla üretir: tahta şekli, renk sayısı, hedef, kilitler, başlangıç yığınları.
+## Zorluk "testere dişi" gibi ilerler: her 5. bölüm zor, her 10. bölüm çok zor.
+
+const WORLD_SIZE := 15
+
+
+static func world_of(n: int) -> int:
+	return int((n - 1) / WORLD_SIZE) % 4 + 1
+
+
+static func get_level(n: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = n * 7919 + 13
+	var hard := n % 5 == 0 and n > 4
+	var super_hard := n % 10 == 0
+	var tier := 2 if super_hard else (1 if hard else 0)
+
+	# --- tahta şekli ---
+	var cells: Array[Vector2i] = []
+	var shape := 0
+	if n <= 3:
+		shape = 0
+	elif n <= 7:
+		shape = 1
+	else:
+		shape = 2 + (rng.randi() % 4)
+		if tier > 0 and shape == 5:
+			shape = 3
+	for c in Hex.hexagon(3):
+		var d := Hex.dist(c, Vector2i.ZERO)
+		var keep := false
+		match shape:
+			0: keep = d <= 2
+			1: keep = d <= 2 or (d == 3 and _is_corner(c))
+			2: keep = d <= 2 or (d == 3 and not _is_corner(c) and (c.x + c.y * 2) % 3 != 0)
+			3: keep = not _is_corner(c)
+			4: keep = absi(c.y) <= 2
+			5: keep = true
+		if keep:
+			cells.append(c)
+
+	# --- renkler ---
+	var ncol := 3
+	if n >= 3: ncol = 4
+	if n >= 6: ncol = 5
+	if n >= 11: ncol = 6
+	if n >= 21: ncol = 7
+	if n >= 50: ncol = 8
+	if tier > 0 and n >= 5:
+		ncol = mini(ncol + 1, 8 if n >= 50 else 7)
+	var palette: Array = []
+	var order: Array = range(Pal.TILE.size())
+	for i in order.size():
+		var j := rng.randi() % order.size()
+		var tmp = order[i]
+		order[i] = order[j]
+		order[j] = tmp
+	for i in ncol:
+		palette.append(order[i])
+
+	# --- hedef ---
+	var goal := 40 + n * 6
+	if n <= 2:
+		goal = 20 + n * 10
+	if tier == 1:
+		goal = int(goal * 1.15)
+	elif tier == 2:
+		goal = int(goal * 1.3)
+	goal = int(round(goal / 10.0) * 10)
+
+	# --- yığın ayarları ---
+	var max_tiles := clampi(3 + n / 4, 4, 7)
+	var min_tiles := 2 if n < 12 else 3
+	var max_runs := 1 if n <= 1 else (2 if n < 10 else 3)
+	var help := clampf(0.75 - n * 0.012, 0.3, 0.75) - tier * 0.15
+
+	# --- kilitli petekler ---
+	var locked: Dictionary = {}
+	if n >= 6:
+		var nlock := 1 + int(n > 12) + int(n > 22) + tier
+		var outer: Array = []
+		for c in cells:
+			if Hex.dist(c, Vector2i.ZERO) >= 2:
+				outer.append(c)
+		for i in nlock:
+			if outer.is_empty():
+				break
+			var c: Vector2i = outer.pop_at(rng.randi() % outer.size())
+			locked[c] = rng.randi_range(1, 2 + tier)
+
+	# --- başlangıç yığınları ---
+	var prefill: Dictionary = {}
+	if n >= 3:
+		var np := mini(2 + n / 3, int(cells.size() * 0.3)) + tier
+		var free: Array = []
+		for c in cells:
+			if not locked.has(c):
+				free.append(c)
+		var tmp_board := Board.new()
+		tmp_board.setup(cells)
+		var p := {"colors": palette, "min_tiles": 2, "max_tiles": mini(5, max_tiles), "max_runs": 2, "help": 0.0}
+		for i in np:
+			if free.is_empty():
+				break
+			var c: Vector2i = free.pop_at(rng.randi() % free.size())
+			prefill[c] = tmp_board.gen_stack(rng, p)
+
+	var par := int(ceil(goal / minf(2.4 + n * 0.045, 4.0)))
+	return {
+		"n": n, "cells": cells, "colors": palette, "goal": goal, "tier": tier,
+		"locked": locked, "prefill": prefill, "par": par,
+		"stack": {"colors": palette, "min_tiles": min_tiles, "max_tiles": max_tiles,
+			"max_runs": max_runs, "help": help},
+	}
+
+
+static func _is_corner(c: Vector2i) -> bool:
+	return Hex.dist(c, Vector2i.ZERO) == 3 and (c.x == 0 or c.y == 0 or c.x + c.y == 0)
