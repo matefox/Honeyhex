@@ -8,6 +8,11 @@ var thick := 13.0
 var count_label: Label
 var mesh: ArrayMesh
 var mb := MeshB.new()
+var sticky := false
+var honey := 0.0:
+	set(v):
+		honey = v
+		queue_redraw()
 
 
 func setup(r: float, t: float) -> StackView:
@@ -31,6 +36,34 @@ func _draw() -> void:
 			mb.prism(slot_pos(i), colors[i], radius, thick)
 		mesh = mb.build()
 	draw_mesh(mesh, null)
+	if honey > 0.0 and not colors.is_empty():
+		_draw_honey()
+
+
+## Yapışkan bal: üst dilimi kaplayan parlak bal ve damlalar
+func _draw_honey() -> void:
+	var o := slot_pos(colors.size() - 1)
+	var a := honey
+	var col := Color(1.0, 0.72, 0.1, 0.78 * a)
+	var pts := Hex.corners(o + Vector2(0, -radius * 0.02), radius * 1.02)
+	draw_colored_polygon(pts, col)
+	for i: int in [1, 2, 3]:
+		var p: Vector2 = pts[i]
+		var dl := radius * (0.35 + 0.15 * (i % 2))
+		draw_line(p, p + Vector2(0, dl), col, radius * 0.14, true)
+		draw_circle(p + Vector2(0, dl), radius * 0.1, col)
+	draw_circle(o + Vector2(-radius * 0.3, -radius * 0.25), radius * 0.12, Color(1, 1, 1, 0.55 * a))
+	draw_circle(o + Vector2(-radius * 0.1, -radius * 0.32), radius * 0.06, Color(1, 1, 1, 0.45 * a))
+
+
+func set_sticky(on: bool, animate: bool = false) -> void:
+	sticky = on
+	if animate:
+		var tw := create_tween()
+		tw.tween_property(self, "honey", 1.0 if on else 0.0, 0.35)
+	else:
+		honey = 1.0 if on else 0.0
+	move_child(count_label, get_child_count() - 1)
 
 
 func _changed() -> void:

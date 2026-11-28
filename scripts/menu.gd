@@ -3,12 +3,14 @@ extends Control
 
 signal play
 signal settings
+signal endless
 
 var t := 0.0
 var bee: Bee
 var play_btn: Button
 var title_l: Label
 var gear: Button
+var endless_btn: Button
 
 
 func _ready() -> void:
@@ -22,6 +24,13 @@ func _ready() -> void:
 	play_btn = UI.button(Loc.t("play"), 100, Pal.GREEN, 640, 200)
 	play_btn.pressed.connect(func(): play.emit())
 	add_child(play_btn)
+	var open_endless := Save.unlocked() > 10
+	endless_btn = UI.button(Loc.t("endless") if open_endless else Loc.t("endless_locked"), 56 if open_endless else 44,
+		Color("#B04BE0") if open_endless else Pal.GRAY, 560, 130)
+	endless_btn.pressed.connect(func():
+		if Save.unlocked() > 10:
+			endless.emit())
+	add_child(endless_btn)
 	gear = UI.icon_button("gear", Pal.BLUE, 140)
 	gear.pressed.connect(func(): settings.emit())
 	add_child(gear)
@@ -41,6 +50,8 @@ func _layout() -> void:
 	play_btn.size = play_btn.custom_minimum_size
 	play_btn.position = Vector2(sz.x / 2.0 - play_btn.size.x / 2.0, sz.y * 0.66)
 	play_btn.pivot_offset = play_btn.size / 2.0
+	endless_btn.size = endless_btn.custom_minimum_size
+	endless_btn.position = Vector2(sz.x / 2.0 - endless_btn.size.x / 2.0, sz.y * 0.66 + 240)
 	gear.size = gear.custom_minimum_size
 	gear.position = Vector2(sz.x - gear.size.x - 50, Main.safe_top() + 50)
 	bee.position = Vector2(sz.x * 0.72, sz.y * 0.31)

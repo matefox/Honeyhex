@@ -7,6 +7,8 @@ var value := 0.0:
 		value = v
 		queue_redraw()
 var goal := 100.0
+var color_idx := -1
+var is_score := false
 var pulse := 0.0:
 	set(v):
 		pulse = v
@@ -38,6 +40,8 @@ func _draw() -> void:
 		draw_style_box(hl, Rect2(fill.position + Vector2(r * 0.5, 4), Vector2(maxf(fill.size.x - r, 2), fill.size.y * 0.25)))
 	# yazı
 	var txt := "%d / %d" % [mini(int(value), int(goal)), int(goal)]
+	if is_score:
+		txt = str(int(value)) if value >= goal else "%d / %d" % [int(value), int(goal)]
 	var fs := int(h * 0.42)
 	var font := UI.FONT_BOLD
 	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -47,7 +51,10 @@ func _draw() -> void:
 	# kavanoz
 	var jc := Vector2(jar_w * 0.5, h * 0.52)
 	var s := 1.0 + pulse * 0.15
-	_jar(jc, h * 0.46 * s)
+	if color_idx >= 0:
+		TileView.draw_prism(self, jc + Vector2(0, -h * 0.06), color_idx, h * 0.42 * s, h * 0.1)
+	else:
+		_jar(jc, h * 0.46 * s)
 
 
 func _jar(c: Vector2, s: float) -> void:

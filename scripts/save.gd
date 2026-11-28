@@ -37,7 +37,23 @@ var data := {
 	"stars_spent": 0,
 	"hive": [],
 	"boosters_intro": false,
+	"endless_best": 0,
+	"week": -1,
+	"tasks": [],
 }
+
+## Haftalık görev şablonları: tür, hedef, ödül
+const TASKS := [
+	{"type": "pop", "target": 300, "reward": {"coins": 150}},
+	{"type": "pop", "target": 700, "reward": {"coins": 300}},
+	{"type": "combo", "target": 3, "reward": {"hammer": 1}},
+	{"type": "combo", "target": 4, "reward": {"bomb": 1}},
+	{"type": "win", "target": 5, "reward": {"coins": 200}},
+	{"type": "win", "target": 12, "reward": {"coins": 400}},
+	{"type": "three_star", "target": 3, "reward": {"swap": 1}},
+	{"type": "booster", "target": 3, "reward": {"coins": 120}},
+	{"type": "endless", "target": 1500, "reward": {"shuffle": 2}},
+]
 
 
 func _ready() -> void:
@@ -245,3 +261,84 @@ func build_hive(id: int, cost: int) -> bool:
 	data["hive"].append(id)
 	save_data()
 	return true
+
+
+# ---------- Haftalık görevler ----------
+
+func _week() -> int:
+	return int((_today() + 3) / 7)
+
+
+func ensure_week() -> void:
+	var w := _week()
+	if int(data["week"]) == w and not data["tasks"].is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = w * 977 + 31
+	var pool: Array = range(TASKS.size())
+	var chosen: Array = []
+	var types: Array = []
+	while chosen.size() < 3 and not pool.is_empty():
+		var idx: int = pool.pop_at(rng.randi() % pool.size())
+		var tt: String = TASKS[idx]["type"]
+		if types.has(tt):
+			continue
+		types.append(tt)
+		chosen.append({"id": idx, "progress": 0, "claimed": false})
+	data["week"] = w
+	data["tasks"] = chosen
+	save_data()
+
+
+func _task_def(t: Dictionary) -> Dictionary:
+	return TASKS[int(t["id"])]
+
+
+func task_add(type: String, amount: int) -> void:
+	ensure_week()
+	var changed_any := false
+	for t in data["tasks"]:
+		if _task_def(t)["type"] == type and not t["claimed"]:
+			t["progress"] = mini(int(t["progress"]) + amount, int(_task_def(t)["target"]))
+			changed_any = true
+	if changed_any:
+		save_data()
+
+
+func task_max(type: String, value: int) -> void:
+	ensure_week()
+	var changed_any := false
+	for t in data["tasks"]:
+		if _task_def(t)["type"] == type and not t["claimed"] and value > int(t["progress"]):
+			t["progress"] = mini(value, int(_task_def(t)["target"]))
+			changed_any = true
+	if changed_any:
+		save_data()
+
+
+func task_ready(t: Dictionary) -> bool:
+	return not t["claimed"] and int(t["progress"]) >= int(_task_def(t)["target"])
+
+
+func tasks_claimable() -> int:
+	ensure_week()
+	var n := 0
+	for t in data["tasks"]:
+		if task_ready(t):
+			n += 1
+	return n
+
+
+func claim_task(i: int) -> Dictionary:
+	var t: Dictionary = data["tasks"][i]
+	if not task_ready(t):
+		return {}
+	t["claimed"] = true
+	var reward: Dictionary = _task_def(t)["reward"]
+	for k in reward.keys():
+		if k == "coins":
+			data["coins"] = coins() + int(reward[k])
+		else:
+			data["boosters"][k] = booster_count(k) + int(reward[k])
+	save_data()
+	return reward

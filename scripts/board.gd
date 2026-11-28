@@ -1,17 +1,27 @@
 class_name Board
 extends RefCounted
 ## Oyun mantığı (görselden bağımsız). Bir yerleştirmenin sonucunu olay listesi olarak üretir.
+## Engeller:
+##  - locks: kapalı petek (mum mühür veya tahta kasa); yanında patlama oldukça sayaç azalır
+##  - sticky: yapışkan bal; bu yığından dilim akmaz (ama gelebilir). Yanında/üstünde patlama olunca çözülür.
 
 const CLEAR_AT := 10
 
-var locks: Dictionary = {}    # Vector2i -> int (0 = açık, >0 = kilitli sayaç)
-var stacks: Dictionary = {}   # Vector2i -> Array[int] (0. eleman en alt)
+var locks: Dictionary = {}       # Vector2i -> int (0 = açık, >0 = kapalı sayaç)
+var lock_kind: Dictionary = {}   # Vector2i -> "seal" | "crate"
+var sticky: Dictionary = {}      # Vector2i -> true
+var stacks: Dictionary = {}      # Vector2i -> Array[int] (0. eleman en alt)
 var cleared := 0
+var cleared_by_color: Dictionary = {}   # renk -> sayı
 
 
 func setup(cells: Array[Vector2i]) -> void:
 	locks.clear()
+	lock_kind.clear()
+	sticky.clear()
 	stacks.clear()
+	cleared_by_color.clear()
+	cleared = 0
 	for c in cells:
 		locks[c] = 0
 		stacks[c] = []
@@ -20,10 +30,20 @@ func setup(cells: Array[Vector2i]) -> void:
 func clone() -> Board:
 	var b := Board.new()
 	b.locks = locks.duplicate()
+	b.lock_kind = lock_kind.duplicate()
+	b.sticky = sticky.duplicate()
 	for k in stacks.keys():
 		b.stacks[k] = stacks[k].duplicate()
 	b.cleared = cleared
+	b.cleared_by_color = cleared_by_color.duplicate()
 	return b
+
+
+## Hedefe ilerleme: goal_color < 0 ise tüm dilimler, değilse sadece o renk
+func progress(goal_color: int) -> int:
+	if goal_color < 0:
+		return cleared
+	return int(cleared_by_color.get(goal_color, 0))
 
 
 func is_cell(c: Vector2i) -> bool:
@@ -88,25 +108,36 @@ func resolve(start: Vector2i) -> Array:
 		for nb in Hex.neighbors(c):
 			if has_tiles(nb) and top(nb) == col:
 				group.append(nb)
-		if group.is_empty():
-			if _try_clear(c, events):
-				queue.push_back(c)
-				for nb in Hex.neighbors(c):
-					if has_tiles(nb) and not queue.has(nb):
-						queue.push_back(nb)
-			continue
-		var target := _best_target(c, group)
+		# yapışkan yığınlar dilim veremez
+		var givers: Array[Vector2i] = []
+		for g in group:
+			if not sticky.has(g):
+				givers.append(g)
+		var target := c
+		if not sticky.has(c) and not group.is_empty():
+			target = _best_target(c, group)
+		var moved := false
 		if target == c:
-			for nb in group:
+			for nb in givers:
 				_move(nb, c, events)
+				moved = true
 				if not queue.has(nb):
 					queue.push_back(nb)
-			queue.push_front(c)
+			if moved:
+				queue.push_front(c)
+				continue
 		else:
 			_move(c, target, events)
 			if not queue.has(c):
 				queue.push_back(c)
 			queue.push_front(target)
+			continue
+		# akış yok: patlama var mı?
+		if _try_clear(c, events):
+			queue.push_back(c)
+			for nb in Hex.neighbors(c):
+				if has_tiles(nb) and not queue.has(nb):
+					queue.push_back(nb)
 	return events
 
 
@@ -115,6 +146,8 @@ func _best_target(c: Vector2i, group: Array[Vector2i]) -> Vector2i:
 	var best_score: int = run_len(c) * 1000 + stacks[c].size() * 10 + 5
 	for g in group:
 		var sc: int = run_len(g) * 1000 + stacks[g].size() * 10
+		if sticky.has(g):
+			sc += 500  # yapışkan yığın alıcı olmaya daha uygun
 		if sc > best_score:
 			best = g
 			best_score = sc
@@ -129,6 +162,25 @@ func _move(from: Vector2i, to: Vector2i, events: Array) -> void:
 	events.append({"t": "move", "from": from, "to": to, "n": n, "color": col})
 
 
+func _count_clear(col: int, n: int) -> void:
+	cleared += n
+	cleared_by_color[col] = int(cleared_by_color.get(col, 0)) + n
+
+
+## Patlamanın çevresine etkisi: kapalı petekler ve yapışkan bal
+func _hit_around(c: Vector2i, events: Array) -> void:
+	if sticky.has(c):
+		sticky.erase(c)
+		events.append({"t": "unstick", "at": c})
+	for nb in Hex.neighbors(c):
+		if locks.has(nb) and int(locks[nb]) > 0:
+			locks[nb] = int(locks[nb]) - 1
+			events.append({"t": "unlock", "at": nb, "left": locks[nb]})
+		if sticky.has(nb):
+			sticky.erase(nb)
+			events.append({"t": "unstick", "at": nb})
+
+
 func _try_clear(c: Vector2i, events: Array) -> bool:
 	var n := run_len(c)
 	if n < CLEAR_AT:
@@ -136,12 +188,9 @@ func _try_clear(c: Vector2i, events: Array) -> bool:
 	var col := top(c)
 	for i in n:
 		stacks[c].pop_back()
-	cleared += n
+	_count_clear(col, n)
 	events.append({"t": "clear", "at": c, "n": n, "color": col})
-	for nb in Hex.neighbors(c):
-		if locks.has(nb) and int(locks[nb]) > 0:
-			locks[nb] = int(locks[nb]) - 1
-			events.append({"t": "unlock", "at": nb, "left": locks[nb]})
+	_hit_around(c, events)
 	return true
 
 
@@ -152,7 +201,6 @@ func gen_stack(rng: RandomNumberGenerator, p: Dictionary) -> Array:
 	var colors: Array = p["colors"]
 	var n_tiles := rng.randi_range(int(p["min_tiles"]), int(p["max_tiles"]))
 	var n_runs := rng.randi_range(1, mini(int(p["max_runs"]), n_tiles))
-	# tahtadaki üst renkler (yardım için)
 	var tops: Array = []
 	for c in stacks.keys():
 		if has_tiles(c):
@@ -170,7 +218,6 @@ func gen_stack(rng: RandomNumberGenerator, p: Dictionary) -> Array:
 			if picked.is_empty() or col != picked[-1] or tries > 8:
 				break
 		picked.append(col)
-	# dilimleri parçalara böl
 	var sizes: Array = []
 	for r in n_runs:
 		sizes.append(1)
@@ -189,14 +236,23 @@ func gen_stack(rng: RandomNumberGenerator, p: Dictionary) -> Array:
 func hammer(c: Vector2i) -> int:
 	var n: int = stacks[c].size()
 	stacks[c] = []
+	sticky.erase(c)
 	return n
 
 
-## Takas: iki yığının yerini değiştirir, sonra ikisi için akışları çözer
+## Takas: iki yığının yerini değiştirir (yapışkanlık yığınla birlikte gider)
 func swap(a: Vector2i, b: Vector2i) -> Array:
 	var tmp: Array = stacks[a]
 	stacks[a] = stacks[b]
 	stacks[b] = tmp
+	var sa := sticky.has(a)
+	var sb := sticky.has(b)
+	sticky.erase(a)
+	sticky.erase(b)
+	if sa:
+		sticky[b] = true
+	if sb:
+		sticky[a] = true
 	var events := resolve(a)
 	events.append_array(resolve(b))
 	return events
@@ -211,12 +267,9 @@ func bomb(col: int) -> Array:
 			var n := run_len(c)
 			for i in n:
 				stacks[c].pop_back()
-			cleared += n
+			_count_clear(col, n)
 			events.append({"t": "clear", "at": c, "n": n, "color": col})
-			for nb in Hex.neighbors(c):
-				if locks.has(nb) and int(locks[nb]) > 0:
-					locks[nb] = int(locks[nb]) - 1
-					events.append({"t": "unlock", "at": nb, "left": locks[nb]})
+			_hit_around(c, events)
 			touched.append(c)
 	for c in touched:
 		if has_tiles(c):

@@ -6,7 +6,7 @@ signal back
 signal open_hive
 
 const STEP := 260.0
-const SHOWN := 120
+const SHOWN := 200
 
 var scroll: ScrollContainer
 var content: MapContent
@@ -14,6 +14,8 @@ var play_btn: Button
 var back_btn: Button
 var hive_btn: Button
 var shop_btn: Button
+var tasks_btn: Button
+var tasks_dot: CountBadge
 var top_bar: TopBar
 var bee: Bee
 var show_no_lives := false
@@ -66,6 +68,15 @@ func _ready() -> void:
 	hive_btn.pressed.connect(func(): open_hive.emit())
 	shop_btn = _side_button("shop", Loc.t("shop"))
 	shop_btn.pressed.connect(_open_shop)
+	tasks_btn = _side_button("check", Loc.t("tasks"))
+	tasks_btn.add_theme_stylebox_override("normal", UI.box(Color("#B04BE0"), 48, 0, Color("#7A2F9E"), 10, 8))
+	tasks_btn.pressed.connect(func(): ShopPopups.tasks(self, _update_tasks_dot))
+	tasks_dot = CountBadge.new()
+	tasks_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tasks_dot.position = Vector2(104, -14)
+	tasks_dot.size = Vector2(58, 58)
+	tasks_btn.add_child(tasks_dot)
+	_update_tasks_dot()
 	resized.connect(_layout)
 	_layout()
 	await get_tree().process_frame
@@ -86,6 +97,13 @@ func _side_button(icon: String, text: String) -> Button:
 	b.add_child(l)
 	add_child(b)
 	return b
+
+
+func _update_tasks_dot() -> void:
+	var n := Save.tasks_claimable()
+	tasks_dot.count = n
+	tasks_dot.visible = n > 0
+	tasks_dot.queue_redraw()
 
 
 func _open_shop() -> void:
@@ -111,6 +129,8 @@ func _layout() -> void:
 	hive_btn.position = Vector2(40, sz.y - 300)
 	shop_btn.size = shop_btn.custom_minimum_size
 	shop_btn.position = Vector2(sz.x - 190, sz.y - 300)
+	tasks_btn.size = tasks_btn.custom_minimum_size
+	tasks_btn.position = Vector2(40, sz.y - 520)
 	var cur := mini(Save.unlocked(), SHOWN)
 	bee.position = content.node_pos(cur) + Vector2(110, -120)
 

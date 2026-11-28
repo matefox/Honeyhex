@@ -13,6 +13,21 @@ var ui_root: Control
 var current: Control
 var fade: ColorRect
 var shot := ""
+static var inst: Main
+static var force_winter := false
+
+
+static func is_winter() -> bool:
+	var m := int(Time.get_datetime_dict_from_system()["month"])
+	return force_winter or m == 12 or m == 1 or m == 2
+
+
+static func set_theme(world: int) -> void:
+	if inst == null:
+		return
+	var b = inst.get("bg")
+	if b:
+		b.call("apply_world", world, is_winter())
 
 
 static func safe_top() -> float:
@@ -28,6 +43,10 @@ static func safe_top() -> float:
 
 
 func _ready() -> void:
+	inst = self
+	for a in OS.get_cmdline_user_args():
+		if a == "--winter":
+			force_winter = true
 	bg = Bg.new()
 	add_child(bg)
 	ui_root = Control.new()
@@ -57,7 +76,16 @@ func _make_menu() -> Control:
 	var m: Control = MenuS.new()
 	m.play.connect(func(): _go(_make_map()))
 	m.settings.connect(func(): SettingsPopup.new().build().open(ui_root))
+	m.endless.connect(func(): _go(_make_endless()))
 	return m
+
+
+func _make_endless() -> Control:
+	var g: Control = GameS.new()
+	g.endless = true
+	g.to_map.connect(func(): _go(_make_menu()))
+	g.play_endless.connect(func(): _go(_make_endless()))
+	return g
 
 
 func _make_map(no_lives := false) -> Control:
@@ -98,6 +126,8 @@ func _show(scr: Control) -> void:
 	if current:
 		current.queue_free()
 	current = scr
+	if scr.get_script() != GameS:
+		set_theme(0)
 	ui_root.add_child(scr)
 
 
@@ -134,6 +164,7 @@ func _run_shot() -> void:
 			_show(SplashS.new())
 			wait = 0.9
 		"menu":
+			Save.data["level"] = lvl
 			_show(_make_menu())
 		"icon", "iconfg":
 			bg.visible = false
@@ -237,6 +268,27 @@ func _run_shot() -> void:
 				g2.board.cleared = int(g2.lv["goal"] * 0.8)
 				g2._lose()
 			wait = 2.6
+		"endless":
+			Save.data["level"] = 20
+			Save.data["endless_best"] = 1800
+			var ge: Control = _make_endless()
+			ge.seed_override = 5
+			ge.auto_bot = true
+			_show(ge)
+			Engine.time_scale = 3.0
+			while ge.moves < steps and not ge.ended:
+				await get_tree().create_timer(0.3).timeout
+			ge.auto_bot = false
+			Engine.time_scale = 1.0
+			wait = 2.5
+		"tasks":
+			Save.data["daily_day"] = Save._today()
+			Save.ensure_week()
+			Save.task_add("pop", 9999)
+			Save.task_add("win", 3)
+			_show(_make_map())
+			await get_tree().create_timer(0.8).timeout
+			ShopPopups.tasks(current)
 		"game", "auto":
 			var g: Control = _make_game(lvl)
 			g.seed_override = 1234

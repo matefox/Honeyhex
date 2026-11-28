@@ -41,6 +41,8 @@ var bottom_color := Pal.BG_BOTTOM:
 		_apply()
 
 var mat: ShaderMaterial
+var motes: Motes
+var line_alpha := 0.07
 
 
 func _init() -> void:
@@ -55,7 +57,8 @@ func _init() -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_apply)
-	add_child(Motes.new())
+	motes = Motes.new()
+	add_child(motes)
 	_apply()
 
 
@@ -64,4 +67,23 @@ func _apply() -> void:
 		return
 	mat.set_shader_parameter("top_color", top_color)
 	mat.set_shader_parameter("bottom_color", bottom_color)
+	mat.set_shader_parameter("line_alpha", line_alpha)
 	mat.set_shader_parameter("rect_size", size if size.x > 0 else Vector2(1080, 1920))
+
+
+## Bölge teması: 0 = varsayılan (bal), 1 Çiçek Bahçesi, 2 Ayçiçeği Tarlası, 3 Lavanta Vadisi, 4 Gece Bahçesi
+static var THEMES := {
+	0: [Color("#FFF3D1"), Color("#FFC861"), 0.07, "pollen"],
+	1: [Color("#FFF0F3"), Color("#FFB8C9"), 0.08, "pollen"],
+	2: [Color("#FBFFD9"), Color("#A8D86B"), 0.08, "pollen"],
+	3: [Color("#F4EBFF"), Color("#B79BE8"), 0.09, "pollen"],
+	4: [Color("#2E3A78"), Color("#11163A"), 0.05, "stars"],
+}
+
+
+func apply_world(world: int, winter: bool = false) -> void:
+	var th: Array = THEMES.get(world, THEMES[0])
+	line_alpha = th[2]
+	top_color = th[0]
+	bottom_color = th[1]
+	motes.mode = "snow" if winter and th[3] == "pollen" else th[3]

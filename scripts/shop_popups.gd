@@ -198,3 +198,20 @@ static func daily(parent: Node) -> GamePopup:
 		claim.call())
 	p.open(parent)
 	return p
+
+
+## Haftalık görevler
+static func tasks(parent: Node, on_change: Callable = Callable()) -> GamePopup:
+	Save.ensure_week()
+	var p := GamePopup.new()
+	p.set_title(Loc.t("tasks_title"), Color("#B04BE0"))
+	p.add_text(Loc.t("tasks_sub"), 40, Pal.BROWN_SOFT)
+	for i in Save.data["tasks"].size():
+		var row := TaskRow.new().setup(i)
+		row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		if on_change.is_valid():
+			row.claimed.connect(on_change)
+		p.add(row)
+	p.add_button(Loc.t("close"), Pal.ORANGE, p.close, 460, 130, 56)
+	p.open(parent)
+	return p

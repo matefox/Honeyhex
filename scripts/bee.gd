@@ -97,6 +97,17 @@ func _draw() -> void:
 		var a1 := o + Vector2(side * s * 0.26 - s * 0.02, -s * 0.82 + sin(t * 4.0 + side) * s * 0.03)
 		draw_line(a0, a1, Color("#5A3410"), s * 0.04, true)
 		draw_circle(a1, s * 0.06, Color("#5A3410"))
+	# kış şapkası
+	if Main.is_winter():
+		var hb := o + Vector2(-s * 0.02, -s * 0.5)
+		draw_colored_polygon(PackedVector2Array([hb + Vector2(-s * 0.42, 0), hb + Vector2(s * 0.42, 0),
+			hb + Vector2(s * 0.15, -s * 0.55), hb + Vector2(-s * 0.05, -s * 0.62)]), Color("#E63946"))
+		var band := Rect2(hb + Vector2(-s * 0.46, -s * 0.06), Vector2(s * 0.92, s * 0.16))
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color.WHITE
+		sb.set_corner_radius_all(int(s * 0.08))
+		draw_style_box(sb, band)
+		draw_circle(hb + Vector2(-s * 0.05, -s * 0.64), s * 0.11, Color.WHITE)
 	# iğne
 	draw_colored_polygon(PackedVector2Array([o + Vector2(s * 0.64, -s * 0.06), o + Vector2(s * 0.86, 0),
 		o + Vector2(s * 0.64, s * 0.06)]), Color("#5A3410"))

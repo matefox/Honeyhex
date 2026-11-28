@@ -28,7 +28,7 @@ static func get_level(n: int) -> Dictionary:
 		if tier > 0 and shape == 5:
 			shape = 3
 	if tier > 0 and n >= 10:
-		shape = 4
+		shape = 4 if n < 60 else 3
 	elif tier == 2:
 		shape = 1
 	for c in Hex.hexagon(3):
@@ -50,9 +50,9 @@ static func get_level(n: int) -> Dictionary:
 	if n >= 6: ncol = 5
 	if n >= 11: ncol = 6
 	if n >= 21: ncol = 7
-	if n >= 50: ncol = 8
+	if n >= 999: ncol = 8
 	if tier > 0 and n >= 5:
-		ncol = mini(ncol + 1, 8 if n >= 50 else 7)
+		ncol = mini(ncol + 1, 7)
 	var palette: Array = []
 	var order: Array = range(Pal.TILE.size())
 	for i in order.size():
@@ -67,6 +67,8 @@ static func get_level(n: int) -> Dictionary:
 	var goal := 10 + (n - 1) * 4
 	if n > 30:
 		goal = 126 + (n - 30) * 3
+	if n > 60:
+		goal = mini(216 + (n - 60), 240)
 	if tier == 1:
 		goal = int(goal * 1.2)
 	elif tier == 2:
@@ -110,10 +112,41 @@ static func get_level(n: int) -> Dictionary:
 			var c: Vector2i = free.pop_at(rng.randi() % free.size())
 			prefill[c] = tmp_board.gen_stack(rng, p)
 
+	# --- tahta kasalar (3. bölgeden itibaren, 3 vuruşta kırılır) ---
+	var crates: Dictionary = {}
+	if n >= 31:
+		var ncr := 1 + int(n > 40)
+		var cand: Array = []
+		for c in cells:
+			if not locked.has(c) and not prefill.has(c) and Hex.dist(c, Vector2i.ZERO) >= 1:
+				cand.append(c)
+		for i in ncr:
+			if cand.is_empty():
+				break
+			var c: Vector2i = cand.pop_at(rng.randi() % cand.size())
+			crates[c] = 3
+
+	# --- yapışkan bal (2. bölgeden itibaren, başlangıç yığınlarında) ---
+	var sticky: Array = []
+	if n >= 16 and not prefill.is_empty():
+		var nst := mini(1 + int(n > 25) + int(tier == 1), prefill.size())
+		var keys: Array = prefill.keys()
+		for i in nst:
+			sticky.append(keys.pop_at(rng.randi() % keys.size()))
+
+	# --- renk hedefi (bazı bölümlerde: sadece bir rengi patlat) ---
+	var goal_color := -1
+	if n >= 21 and n % 4 == 1 and tier == 0:
+		goal_color = int(palette[rng.randi() % palette.size()])
+		goal = maxi(15, int(round(goal * 0.18 / 5.0) * 5))
+
 	var par := int(ceil(goal / minf(2.4 + n * 0.045, 4.0)))
+	if goal_color >= 0:
+		par = int(ceil(par * 2.6))
 	return {
 		"n": n, "cells": cells, "colors": palette, "goal": goal, "tier": tier,
-		"locked": locked, "prefill": prefill, "par": par,
+		"locked": locked, "prefill": prefill, "par": par, "crates": crates, "sticky": sticky,
+		"goal_color": goal_color, "endless": false,
 		"stack": {"colors": palette, "min_tiles": min_tiles, "max_tiles": max_tiles,
 			"max_runs": max_runs, "help": help},
 	}
@@ -121,3 +154,21 @@ static func get_level(n: int) -> Dictionary:
 
 static func _is_corner(c: Vector2i) -> bool:
 	return Hex.dist(c, Vector2i.ZERO) == 3 and (c.x == 0 or c.y == 0 or c.x + c.y == 0)
+
+
+## Sonsuz mod: skor arttıkça zorlaşır
+static func endless(score: int) -> Dictionary:
+	var cells: Array[Vector2i] = []
+	for c in Hex.hexagon(3):
+		if not _is_corner(c):
+			cells.append(c)
+	var ncol := clampi(4 + score / 700, 4, 7)
+	var palette: Array = []
+	for i in ncol:
+		palette.append(i)
+	return {
+		"n": 0, "cells": cells, "colors": palette, "goal": 0, "tier": 0,
+		"locked": {}, "prefill": {}, "par": 0, "crates": {}, "sticky": [], "goal_color": -1, "endless": true,
+		"stack": {"colors": palette, "min_tiles": 2 + mini(score / 1500, 2), "max_tiles": clampi(4 + score / 900, 4, 7),
+			"max_runs": clampi(2 + score / 1200, 2, 3), "help": clampf(0.65 - score / 6000.0, 0.15, 0.65)},
+	}

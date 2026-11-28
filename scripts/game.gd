@@ -3,6 +3,7 @@ extends Control
 
 signal to_map
 signal play_level(n: int)
+signal play_endless
 
 const NONE := Vector2i(999, 999)
 const TRAY_SCALE := 0.7
@@ -50,6 +51,10 @@ var booster_bar: BoosterBar
 var booster_mode := ""
 var swap_first := NONE
 var continues := 0
+var endless := false
+var score := 0
+var best_announced := false
+var goal_color := -1
 var bubble: PanelContainer
 var finger: Node2D
 
@@ -57,7 +62,9 @@ var finger: Node2D
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lv = LevelGen.get_level(n)
+	lv = LevelGen.endless(0) if endless else LevelGen.get_level(n)
+	goal_color = int(lv["goal_color"])
+	Main.set_theme(3 if endless else LevelGen.world_of(n))
 	if seed_override >= 0:
 		rng.seed = seed_override
 	else:
@@ -67,6 +74,11 @@ func _ready() -> void:
 		board.locks[c] = lv["locked"][c]
 	for c in lv["prefill"].keys():
 		board.stacks[c] = lv["prefill"][c].duplicate()
+	for c in lv["crates"].keys():
+		board.locks[c] = lv["crates"][c]
+		board.lock_kind[c] = "crate"
+	for c in lv["sticky"]:
+		board.sticky[c] = true
 
 	board_root = Node2D.new()
 	add_child(board_root)
@@ -150,9 +162,10 @@ func _build_views() -> void:
 		if board.has_tiles(c):
 			var v := _new_view(c)
 			v.build(board.stacks[c])
+			v.set_sticky(board.sticky.has(c))
 	for c in board.locks.keys():
 		if int(board.locks[c]) > 0:
-			var lk := LockView.new().setup(R, T, int(board.locks[c]))
+			var lk := LockView.new().setup(R, T, int(board.locks[c]), str(board.lock_kind.get(c, "seal")))
 			lk.position = Hex.to_pixel(c, R)
 			lk.z_index = _z_for(c)
 			board_root.add_child(lk)
@@ -187,10 +200,14 @@ func _build_hud() -> void:
 	pause_btn = UI.icon_button("pause", Pal.ORANGE, 130)
 	pause_btn.pressed.connect(_on_pause)
 	add_child(pause_btn)
-	level_l = UI.label(Loc.f("level", n), 66, Pal.BROWN, 0)
+	level_l = UI.label(Loc.t("endless") if endless else Loc.f("level", n), 66, Pal.BROWN, 0)
 	add_child(level_l)
 	goal_bar = GoalBar.new()
 	goal_bar.goal = lv["goal"]
+	goal_bar.color_idx = goal_color
+	if endless:
+		goal_bar.goal = maxf(1000.0, float(Save.data.get("endless_best", 0)))
+		goal_bar.is_score = true
 	goal_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(goal_bar)
 	moves_t = UI.label(Loc.t("moves"), 38, Pal.BROWN_SOFT, 0, Pal.BROWN, false)
@@ -261,8 +278,14 @@ func _intro() -> void:
 		tut_step = 1
 		_show_bubble(Loc.t("tut1"))
 		_show_finger()
-	elif n == 6:
+	elif n == 6 and not endless:
 		_show_bubble(Loc.t("locked_hint"), 4.5)
+	elif n == 16 and not endless:
+		_show_bubble(Loc.t("sticky_hint"), 5.0)
+	elif n == 21 and not endless:
+		_show_bubble(Loc.t("color_hint"), 5.0)
+	elif n == 31 and not endless:
+		_show_bubble(Loc.t("crate_hint"), 5.0)
 	if auto_bot:
 		_bot_step()
 
@@ -288,8 +311,21 @@ func _banner() -> void:
 	if lv["tier"] > 0:
 		var hl := UI.label(Loc.t("super_hard") if lv["tier"] == 2 else Loc.t("hard"), 64, Color.WHITE, 14, Pal.shade(col, 0.5))
 		box.add_child(hl)
-	var gl := UI.label(Loc.f("collect", lv["goal"]), 58, Color.WHITE, 14, Pal.BROWN)
-	box.add_child(gl)
+	if endless:
+		box.add_child(UI.label(Loc.t("endless_sub"), 58, Color.WHITE, 14, Pal.BROWN))
+	elif goal_color >= 0:
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 20)
+		var ti := TileIcon.new()
+		ti.color_idx = goal_color
+		ti.custom_minimum_size = Vector2(110, 110)
+		row.add_child(ti)
+		row.add_child(UI.label(Loc.f("collect_color", lv["goal"]), 58, Color.WHITE, 14, Pal.BROWN))
+		box.add_child(row)
+	else:
+		var gl := UI.label(Loc.f("collect", lv["goal"]), 58, Color.WHITE, 14, Pal.BROWN)
+		box.add_child(gl)
 	await get_tree().process_frame
 	box.reset_size()
 	box.position = Vector2(size.x / 2.0 - box.size.x / 2.0, size.y * 0.42 - box.size.y / 2.0)
@@ -449,10 +485,12 @@ func _place(i: int, c: Vector2i) -> void:
 func _after_move() -> void:
 	if tut_step > 0:
 		_tutorial_next()
-	if board.cleared >= int(lv["goal"]):
+	if not endless and board.progress(goal_color) >= int(lv["goal"]):
 		await _win()
 		return
 	if tray[0] == null and tray[1] == null and tray[2] == null:
+		if endless:
+			lv["stack"] = LevelGen.endless(score)["stack"]
 		_refill()
 	if board.empty_cells().is_empty():
 		await _lose()
@@ -475,6 +513,8 @@ func _play(events: Array) -> void:
 				await _anim_clear(e, chain)
 			"unlock":
 				_anim_unlock(e)
+			"unstick":
+				_anim_unstick(e)
 	if chain >= 2:
 		Sfx.play("combo", 1.0 + mini(chain - 2, 4) * 0.06)
 		Sfx.buzz(40)
@@ -492,6 +532,17 @@ func _play(events: Array) -> void:
 		_big_text(Loc.t("great"), Color("#3CCB8E"), 0.6)
 	if total > 0:
 		Save.add_stat("tiles_cleared", total)
+		Save.task_add("pop", total)
+	if chain > 0:
+		Save.task_max("combo", chain)
+	if endless and total > 0:
+		var gained := int(total * 10 * (1.0 + (chain - 1) * 0.5))
+		score += gained
+		Save.task_max("endless", score)
+		var best := int(Save.data.get("endless_best", 0))
+		if score > best and best > 0 and not best_announced:
+			best_announced = true
+			_big_text(Loc.t("new_best"), Color("#FFC531"), 0.9)
 
 
 func _bez(a: Vector2, c: Vector2, b: Vector2, t: float) -> Vector2:
@@ -557,7 +608,7 @@ func _anim_clear(e: Dictionary, chain: int) -> void:
 		tw.tween_property(tile, "scale", Vector2.ZERO, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 		tw.tween_callback(tile.queue_free)
 		last = tw
-		if k % 2 == 0:
+		if k % 2 == 0 and (goal_color < 0 or goal_color == int(e["color"])):
 			_drop_to_goal(gp, mini(2, cnt - k), k * 0.032 + 0.1)
 	v.update_count()
 	if last:
@@ -585,7 +636,10 @@ func _drop_to_goal(from_global: Vector2, amount: int, delay: float) -> void:
 	tw.tween_method(func(t: float): d.position = _bez(from_global, ctrl, target, t), 0.0, 1.0, 0.55) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func():
-		shown_cleared = minf(shown_cleared + amount, float(board.cleared))
+		if endless:
+			shown_cleared = float(score)
+		else:
+			shown_cleared = minf(shown_cleared + amount, float(board.progress(goal_color)))
 		goal_bar.value = shown_cleared
 		goal_bar.pulse = 1.0
 		var pt := create_tween()
@@ -737,12 +791,15 @@ func _on_pause() -> void:
 	popup_open = true
 	var p := GamePopup.new()
 	p.set_title(Loc.t("paused"), Pal.ORANGE)
-	if moves > 0:
+	if moves > 0 and not endless:
 		p.add_text(Loc.t("lose_life_warn"), 44, Pal.BROWN_SOFT)
 	p.add_button(Loc.t("resume"), Pal.GREEN, func(): p.close())
 	p.add_button(Loc.t("restart"), Pal.ORANGE, func():
 		_quit_penalty()
-		play_level.emit(n))
+		if endless:
+			play_endless.emit()
+		else:
+			play_level.emit(n))
 	p.add_button(Loc.t("settings"), Pal.BLUE, func():
 		var s := SettingsPopup.new().build()
 		s.open(self))
@@ -766,11 +823,14 @@ func _win() -> void:
 	ended = true
 	busy = true
 	_hide_bubble()
-	shown_cleared = board.cleared
+	shown_cleared = board.progress(goal_color)
 	goal_bar.value = shown_cleared
 	await get_tree().create_timer(0.7).timeout
 	var stars := _stars()
 	Save.complete_level(n, stars)
+	Save.task_add("win", 1)
+	if stars == 3:
+		Save.task_add("three_star", 1)
 	var reward := 10 + stars * 10 + int(lv["tier"]) * 20
 	Save.add_coins(reward)
 	Sfx.play("win")
@@ -801,13 +861,17 @@ func _lose() -> void:
 	bee.set_mood("sad", 5.0)
 	_shake(10.0)
 	await get_tree().create_timer(0.9).timeout
-	var left := int(lv["goal"]) - board.cleared
+	if endless:
+		await _endless_over()
+		return
+	var left := int(lv["goal"]) - board.progress(goal_color)
 	var p := GamePopup.new()
 	p.set_title(Loc.t("lose_title"), Color("#FF5A3C"))
 	p.add_text(Loc.f("lose_sub", left), 58, Pal.BROWN)
 	var gb := GoalBar.new()
 	gb.goal = lv["goal"]
-	gb.value = board.cleared
+	gb.color_idx = goal_color
+	gb.value = board.progress(goal_color)
 	gb.custom_minimum_size = Vector2(660, 120)
 	gb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	p.add(gb)
@@ -968,6 +1032,7 @@ func _booster_tap(pos: Vector2) -> void:
 func _do_hammer(c: Vector2i) -> void:
 	if not Save.use_booster("hammer"):
 		return
+	Save.task_add("booster", 1)
 	_end_booster()
 	busy = true
 	Sfx.play("whoosh", 0.8)
@@ -979,6 +1044,7 @@ func _do_hammer(c: Vector2i) -> void:
 func _do_bomb(c: Vector2i) -> void:
 	if not Save.use_booster("bomb"):
 		return
+	Save.task_add("booster", 1)
 	_end_booster()
 	busy = true
 	var col := board.top(c)
@@ -994,6 +1060,7 @@ func _do_bomb(c: Vector2i) -> void:
 func _do_swap(a: Vector2i, b: Vector2i) -> void:
 	if not Save.use_booster("swap"):
 		return
+	Save.task_add("booster", 1)
 	_end_booster()
 	busy = true
 	var va: StackView = views.get(a)
@@ -1027,6 +1094,7 @@ func _do_swap(a: Vector2i, b: Vector2i) -> void:
 func _do_shuffle() -> void:
 	if not Save.use_booster("shuffle"):
 		return
+	Save.task_add("booster", 1)
 	busy = true
 	Sfx.play("whoosh", 1.2)
 	for i in 3:
@@ -1093,7 +1161,7 @@ func _continue_with_space() -> void:
 
 
 func _quit_penalty() -> void:
-	if moves > 0 and not ended:
+	if moves > 0 and not ended and not endless:
 		Save.lose_life()
 
 
@@ -1107,3 +1175,51 @@ func _reward_row(amount: int) -> Control:
 	h.add_child(ic)
 	h.add_child(UI.label("+" + str(amount), 72, Color("#E89E00"), 10, Color.WHITE))
 	return h
+
+
+func _anim_unstick(e: Dictionary) -> void:
+	var at: Vector2i = e["at"]
+	var v: StackView = views.get(at)
+	if v == null:
+		return
+	v.set_sticky(false, true)
+	Sfx.play("unlock", 0.8, -4.0)
+	W.burst(fx, v.position + v.slot_pos(v.colors.size()), Color("#FFB414"), 12, 420, 1.0)
+
+
+## Sonsuz mod bitti
+func _endless_over() -> void:
+	var best := int(Save.data.get("endless_best", 0))
+	var record := score > best
+	if record:
+		Save.data["endless_best"] = score
+	var earned := score / 200
+	Save.add_coins(earned)
+	var p := GamePopup.new()
+	p.set_title(Loc.t("game_over"), Color("#B04BE0"))
+	p.add_text(Loc.t("score"), 46, Pal.BROWN_SOFT)
+	p.add(UI.label(str(score), 130, Color("#FFC531"), 18, Pal.BROWN))
+	if record:
+		p.add(UI.label(Loc.t("new_best"), 60, Pal.GREEN, 10, Color.WHITE))
+	else:
+		p.add_text(Loc.t("best") + ": " + str(best), 50, Pal.BROWN)
+	p.add(_reward_row(earned))
+	var price := 300 * (continues + 1)
+	var cb := p.add_button("    " + Loc.t("continue_coins") + "  " + str(price), Pal.ORANGE, func(): pass, 660, 150, 58)
+	var ci := IconDraw.new()
+	ci.kind = "coin"
+	ci.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ci.position = Vector2(14, 22)
+	ci.size = Vector2(84, 84)
+	cb.add_child(ci)
+	cb.pressed.connect(func():
+		if Save.spend_coins(price):
+			continues += 1
+			p.close()
+			_continue_with_space()
+		else:
+			ShopPopups.toast(self, Loc.t("not_enough")))
+	p.add_button(Loc.t("play_again"), Pal.GREEN, func(): play_endless.emit(), 620, 150, 68)
+	p.add_button(Loc.t("menu"), Pal.BLUE, func(): to_map.emit(), 460, 120, 52)
+	popup_open = true
+	p.open(self)
