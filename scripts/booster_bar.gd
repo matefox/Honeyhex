@@ -7,14 +7,15 @@ signal picked(b: String)
 var buttons := {}
 var badges := {}
 var active := ""
+var free := {}   # bu bölüme özel hediye güçlendiriciler
 
 
 func _ready() -> void:
 	alignment = BoxContainer.ALIGNMENT_CENTER
-	add_theme_constant_override("separation", 34)
+	add_theme_constant_override("separation", 26)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for b in Save.BOOSTERS:
-		var btn := UI.icon_button(b, Pal.ORANGE, 124)
+		var btn := UI.icon_button(b, Color("#9B6DFF") if b == "undo" else Pal.ORANGE, 124)
 		var key: String = b
 		btn.pressed.connect(func(): picked.emit(key))
 		add_child(btn)
@@ -32,7 +33,8 @@ func _ready() -> void:
 func refresh() -> void:
 	for b in Save.BOOSTERS:
 		var bd: CountBadge = badges[b]
-		bd.count = Save.booster_count(b)
+		bd.count = Save.booster_count(b) + int(free.get(b, 0))
+		bd.gift = int(free.get(b, 0)) > 0
 		bd.queue_redraw()
 		var btn: Button = buttons[b]
 		var on: bool = b == active

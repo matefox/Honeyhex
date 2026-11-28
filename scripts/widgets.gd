@@ -36,6 +36,8 @@ static func draw_hex(ci: CanvasItem, c: Vector2, r: float, fill: Color, border: 
 ## Tek kullanımlık parçacık patlaması
 static func burst(parent: Node, pos: Vector2, color: Color, amount: int = 14, speed: float = 420.0,
 		size: float = 1.0) -> void:
+	if Save.data.get("low_fx", false):
+		return
 	var p := CPUParticles2D.new()
 	p.position = pos
 	p.one_shot = true

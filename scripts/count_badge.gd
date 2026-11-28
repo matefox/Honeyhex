@@ -3,6 +3,7 @@ extends Control
 ## Güçlendirici sayısı rozeti; 0 ise yeşil "+"
 
 var count := 0
+var gift := false
 
 
 func _draw() -> void:
@@ -13,8 +14,8 @@ func _draw() -> void:
 		draw_circle(c, r, Pal.GREEN)
 		Icons.plus(self, c, r * 0.7, Color.WHITE)
 		return
-	draw_circle(c + Vector2(0, 3), r, Color("#8E1F2E"))
-	draw_circle(c, r, Color("#F2385A"))
+	draw_circle(c + Vector2(0, 3), r, Color("#1F6B33") if gift else Color("#8E1F2E"))
+	draw_circle(c, r, Pal.GREEN if gift else Color("#F2385A"))
 	var font := UI.FONT_BOLD
 	var txt := str(count)
 	var fs := int(r * 1.2)

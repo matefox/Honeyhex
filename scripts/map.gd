@@ -16,6 +16,9 @@ var hive_btn: Button
 var shop_btn: Button
 var tasks_btn: Button
 var tasks_dot: CountBadge
+var chest_btn: Button
+var chest_dot: CountBadge
+var profile_btn: Button
 var top_bar: TopBar
 var bee: Bee
 var show_no_lives := false
@@ -77,6 +80,18 @@ func _ready() -> void:
 	tasks_dot.size = Vector2(58, 58)
 	tasks_btn.add_child(tasks_dot)
 	_update_tasks_dot()
+	chest_btn = _side_button("chest", Loc.t("chest"))
+	chest_btn.add_theme_stylebox_override("normal", UI.box(Color("#D9853A"), 48, 0, Color("#8A4C17"), 10, 8))
+	chest_btn.pressed.connect(func(): ExtraPopups.chest(self, _update_chest_dot))
+	chest_dot = CountBadge.new()
+	chest_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chest_dot.position = Vector2(104, -14)
+	chest_dot.size = Vector2(58, 58)
+	chest_btn.add_child(chest_dot)
+	_update_chest_dot()
+	profile_btn = UI.icon_button("trophy", Color("#B04BE0"), 120)
+	profile_btn.pressed.connect(func(): ExtraPopups.profile(self))
+	add_child(profile_btn)
 	resized.connect(_layout)
 	_layout()
 	await get_tree().process_frame
@@ -92,8 +107,9 @@ func _ready() -> void:
 func _side_button(icon: String, text: String) -> Button:
 	var b := UI.icon_button(icon, Color("#FFB414"), 150)
 	var l := UI.label(text, 34, Color.WHITE, 8, Pal.BROWN)
-	l.position = Vector2(-20, 128)
-	l.size = Vector2(190, 50)
+	l.position = Vector2(-30, 128)
+	l.size = Vector2(210, 50)
+	SettingsPopup.fit(l, 206, 34)
 	b.add_child(l)
 	add_child(b)
 	return b
@@ -104,6 +120,26 @@ func _update_tasks_dot() -> void:
 	tasks_dot.count = n
 	tasks_dot.visible = n > 0
 	tasks_dot.queue_redraw()
+
+
+func _update_chest_dot() -> void:
+	var n := Save.chests_ready()
+	chest_dot.count = n
+	chest_dot.visible = n > 0
+	chest_dot.queue_redraw()
+	if n > 0 and not chest_btn.has_meta("wiggle"):
+		var tw := chest_btn.create_tween().set_loops()
+		chest_btn.pivot_offset = Vector2(75, 75)
+		tw.tween_property(chest_btn, "rotation", 0.08, 0.09)
+		tw.tween_property(chest_btn, "rotation", -0.08, 0.09)
+		tw.tween_property(chest_btn, "rotation", 0.0, 0.09)
+		tw.tween_interval(1.6)
+		chest_btn.set_meta("wiggle", tw)
+	elif n == 0 and chest_btn.has_meta("wiggle"):
+		var tw2: Tween = chest_btn.get_meta("wiggle")
+		tw2.kill()
+		chest_btn.rotation = 0.0
+		chest_btn.remove_meta("wiggle")
 
 
 func _open_shop() -> void:
@@ -131,6 +167,10 @@ func _layout() -> void:
 	shop_btn.position = Vector2(sz.x - 190, sz.y - 300)
 	tasks_btn.size = tasks_btn.custom_minimum_size
 	tasks_btn.position = Vector2(40, sz.y - 520)
+	chest_btn.size = chest_btn.custom_minimum_size
+	chest_btn.position = Vector2(sz.x - 190, sz.y - 520)
+	profile_btn.size = profile_btn.custom_minimum_size
+	profile_btn.position = Vector2(174, top + 34)
 	var cur := mini(Save.unlocked(), SHOWN)
 	bee.position = content.node_pos(cur) + Vector2(110, -120)
 

@@ -15,6 +15,9 @@ static func draw(ci: CanvasItem, kind: String, c: Vector2, s: float) -> void:
 		"hive": hive(ci, c, s)
 		"shop": shop(ci, c, s)
 		"check": check(ci, c, s)
+		"undo": undo(ci, c, s)
+		"chest": chest(ci, c, s)
+		"trophy": trophy(ci, c, s)
 
 
 static func heart(ci: CanvasItem, c: Vector2, s: float) -> void:
@@ -127,3 +130,44 @@ static func shop(ci: CanvasItem, c: Vector2, s: float) -> void:
 static func check(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_polyline(PackedVector2Array([c + Vector2(-s * 0.55, 0), c + Vector2(-s * 0.15, s * 0.4), c + Vector2(s * 0.6, -s * 0.45)]),
 		Color.WHITE, s * 0.28, true)
+
+
+static func undo(ci: CanvasItem, c: Vector2, s: float) -> void:
+	var col := Color.WHITE
+	ci.draw_arc(c + Vector2(0, s * 0.12), s * 0.55, PI * 1.05, PI * 2.25, 22, col, s * 0.22, true)
+	var tip := c + Vector2(0, s * 0.12) + Vector2.from_angle(PI * 1.05) * s * 0.55
+	ci.draw_colored_polygon(PackedVector2Array([tip + Vector2(-s * 0.32, -s * 0.05), tip + Vector2(s * 0.3, -s * 0.12),
+		tip + Vector2(0.0, s * 0.42)]), col)
+
+
+static func chest(ci: CanvasItem, c: Vector2, s: float) -> void:
+	var body := Rect2(c + Vector2(-s * 0.85, -s * 0.1), Vector2(s * 1.7, s * 0.9))
+	ci.draw_rect(Rect2(body.position + Vector2(0, s * 0.1), body.size), Color("#6E3B12"))
+	ci.draw_rect(body, Color("#B8692A"))
+	var lid := PackedVector2Array()
+	for i in 17:
+		var a := PI + PI * i / 16.0
+		lid.append(c + Vector2(cos(a) * s * 0.85, -s * 0.1 + sin(a) * s * 0.55))
+	ci.draw_colored_polygon(lid, Color("#D9853A"))
+	ci.draw_rect(Rect2(c + Vector2(-s * 0.85, -s * 0.16), Vector2(s * 1.7, s * 0.14)), Color("#FFC531"))
+	for x: float in [-0.55, 0.55]:
+		ci.draw_rect(Rect2(c + Vector2(x * s - s * 0.08, -s * 0.6), Vector2(s * 0.16, s * 1.4)), Color("#FFC531"))
+	ci.draw_rect(Rect2(c + Vector2(-s * 0.16, -s * 0.24), Vector2(s * 0.32, s * 0.36)), Color("#FFE07A"))
+	ci.draw_circle(c + Vector2(0, -s * 0.06), s * 0.06, Color("#6E3B12"))
+
+
+static func trophy(ci: CanvasItem, c: Vector2, s: float) -> void:
+	var gold := Color("#FFC531")
+	var dark := Color("#E89E00")
+	for side: float in [-1.0, 1.0]:
+		ci.draw_arc(c + Vector2(side * s * 0.55, -s * 0.35), s * 0.24, 0, TAU, 16, dark, s * 0.12, true)
+	var cup := PackedVector2Array()
+	for i in 13:
+		var a := PI * i / 12.0
+		cup.append(c + Vector2(cos(a) * s * 0.6, -s * 0.15 + sin(a) * s * 0.45))
+	cup.append(c + Vector2(-s * 0.6, -s * 0.7))
+	cup.append(c + Vector2(s * 0.6, -s * 0.7))
+	ci.draw_colored_polygon(cup, gold)
+	ci.draw_rect(Rect2(c + Vector2(-s * 0.1, s * 0.25), Vector2(s * 0.2, s * 0.35)), dark)
+	ci.draw_rect(Rect2(c + Vector2(-s * 0.45, s * 0.58), Vector2(s * 0.9, s * 0.24)), dark)
+	W.draw_star(ci, c + Vector2(0, -s * 0.28), s * 0.26, true)

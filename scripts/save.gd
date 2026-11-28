@@ -5,8 +5,9 @@ const PATH := "user://save.json"
 const MAX_LIVES := 5
 const REGEN := 30 * 60          # 1 can = 30 dakika
 const REFILL_PRICE := 500
-const BOOSTERS := ["hammer", "shuffle", "swap", "bomb"]
-const PRICES := {"hammer": 100, "shuffle": 80, "swap": 120, "bomb": 200}
+const BOOSTERS := ["undo", "hammer", "shuffle", "swap", "bomb"]
+const PRICES := {"undo": 60, "hammer": 100, "shuffle": 80, "swap": 120, "bomb": 200}
+const CHEST_STARS := 20
 const DAILY := [
 	{"coins": 50},
 	{"hammer": 1},
@@ -22,8 +23,11 @@ signal changed
 var data := {
 	"level": 1,
 	"stars": {},
-	"sound": true,
+	"music_vol": 0.6,
+	"sfx_vol": 0.9,
 	"vibrate": true,
+	"colorblind": false,
+	"low_fx": false,
 	"lang": "",
 	"tutorial_done": false,
 	"best_combo": 0,
@@ -31,7 +35,7 @@ var data := {
 	"coins": 200,
 	"lives": MAX_LIVES,
 	"life_time": 0,
-	"boosters": {"hammer": 2, "shuffle": 2, "swap": 1, "bomb": 1},
+	"boosters": {"undo": 3, "hammer": 2, "shuffle": 2, "swap": 1, "bomb": 1},
 	"daily_day": -1,
 	"daily_streak": 0,
 	"stars_spent": 0,
@@ -40,6 +44,11 @@ var data := {
 	"endless_best": 0,
 	"week": -1,
 	"tasks": [],
+	"streak": 0,
+	"chests": 0,
+	"levels_won": 0,
+	"seen_world": 1,
+	"seen_boosters": [],
 }
 
 ## Haftalık görev şablonları: tür, hedef, ödül
@@ -53,6 +62,7 @@ const TASKS := [
 	{"type": "three_star", "target": 3, "reward": {"swap": 1}},
 	{"type": "booster", "target": 3, "reward": {"coins": 120}},
 	{"type": "endless", "target": 1500, "reward": {"shuffle": 2}},
+	{"type": "stars", "target": 15, "reward": {"undo": 2}},
 ]
 
 
@@ -70,6 +80,18 @@ func load_data() -> void:
 	if parsed is Dictionary:
 		for k in parsed.keys():
 			data[k] = parsed[k]
+		# eski kayıt: "sound" kapalıysa sesleri kıs
+		if parsed.has("sound") and not parsed.has("sfx_vol"):
+			if not bool(parsed["sound"]):
+				data["music_vol"] = 0.0
+				data["sfx_vol"] = 0.0
+			data.erase("sound")
+			if not parsed.has("chests"):
+				data["chests"] = total_stars() / CHEST_STARS
+			if not parsed.has("levels_won"):
+				data["levels_won"] = int(data["level"]) - 1
+			if not parsed.has("seen_world"):
+				data["seen_world"] = int((int(data["level"]) - 1) / 15) + 1
 	data["level"] = int(data["level"])
 	var hv: Array = []
 	for x in data["hive"]:
@@ -77,7 +99,7 @@ func load_data() -> void:
 	data["hive"] = hv
 	for b in BOOSTERS:
 		if not data["boosters"].has(b):
-			data["boosters"][b] = 0
+			data["boosters"][b] = 3 if b == "undo" else 0
 
 
 func save_data() -> void:
@@ -109,10 +131,66 @@ func stars_available() -> int:
 
 
 func complete_level(n: int, stars: int) -> void:
+	data["levels_won"] = int(data.get("levels_won", 0)) + 1
 	if stars > stars_for(n):
 		data["stars"][str(n)] = stars
 	if n >= unlocked():
 		data["level"] = n + 1
+	save_data()
+
+
+# ---------- Kazanma serisi ve yıldız sandığı ----------
+
+func streak() -> int:
+	return int(data.get("streak", 0))
+
+
+func set_streak(v: int) -> void:
+	data["streak"] = v
+	save_data()
+
+
+## Seriye göre bölüm başında bedava verilen güçlendiriciler
+func streak_gifts() -> Array:
+	var s := streak()
+	if s >= 3:
+		return ["hammer", "shuffle", "bomb"]
+	if s == 2:
+		return ["hammer", "shuffle"]
+	if s == 1:
+		return ["hammer"]
+	return []
+
+
+func chests_ready() -> int:
+	return maxi(0, total_stars() / CHEST_STARS - int(data.get("chests", 0)))
+
+
+## Sandık içeriği: altın + rastgele güçlendirici
+func open_chest() -> Dictionary:
+	if chests_ready() <= 0:
+		return {}
+	var idx := int(data.get("chests", 0))
+	data["chests"] = idx + 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = idx * 7919 + 13
+	var r := {"coins": 80 + mini(idx, 10) * 20}
+	var b: String = ["hammer", "shuffle", "swap", "bomb", "undo"][rng.randi() % 5]
+	r[b] = 1
+	if idx % 3 == 2:
+		var b2: String = ["hammer", "bomb"][rng.randi() % 2]
+		r[b2] = int(r.get(b2, 0)) + 1
+	grant(r)
+	return r
+
+
+## Ödül sözlüğünü ver (altın ve güçlendiriciler)
+func grant(r: Dictionary) -> void:
+	for k in r.keys():
+		if k == "coins":
+			data["coins"] = coins() + int(r[k])
+		elif BOOSTERS.has(k):
+			data["boosters"][k] = booster_count(k) + int(r[k])
 	save_data()
 
 
@@ -174,6 +252,7 @@ func seconds_to_next_life() -> int:
 
 
 func lose_life() -> void:
+	data["streak"] = 0
 	var l := lives()
 	if l <= 0:
 		return

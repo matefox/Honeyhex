@@ -22,7 +22,14 @@ func setup(r: float, t: float) -> StackView:
 	count_label.size = Vector2(r * 2, r)
 	count_label.position = Vector2(-r, -r * 0.55)
 	add_child(count_label)
+	add_to_group("stack_views")
 	return self
+
+
+## Renk körü modu değişince yeniden çiz
+func refresh_look() -> void:
+	_changed()
+	update_count()
 
 
 func slot_pos(i: int) -> Vector2:
@@ -114,4 +121,4 @@ func update_count() -> void:
 		else:
 			break
 	count_label.text = str(n) if n >= 2 else ""
-	count_label.position = Vector2(-radius, -radius * 0.52) + slot_pos(colors.size() - 1)
+	count_label.position = Vector2(-radius + (radius * 0.16 if CbSym.enabled else 0.0), -radius * 0.52) + slot_pos(colors.size() - 1)

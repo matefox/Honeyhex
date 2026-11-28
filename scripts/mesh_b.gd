@@ -63,6 +63,21 @@ func prism(o: Vector2, color_idx: int, radius: float, thick: float, flash: float
 	poly(Hex.corners(o + Vector2(0, -radius * 0.03), radius * 0.8), c)
 	poly(Hex.corners(o + Vector2(-radius * 0.12, -radius * 0.18), radius * 0.32), Color(1, 1, 1, 0.22))
 	ring(top, o, 2.6, Pal.shade(c, 0.55))
+	if CbSym.enabled:
+		var sc := CbSym.pos(o, radius)
+		var sr := radius * 0.2
+		for p in CbSym.shapes(color_idx, sc + Vector2(0, sr * 0.18), sr):
+			any_poly(p, Color(0, 0, 0, 0.28))
+		for p in CbSym.shapes(color_idx, sc, sr):
+			any_poly(p, Color(1, 1, 1, 0.92))
+
+
+## İçbükey olabilen çokgen (üçgenlere bölünür)
+func any_poly(pts: PackedVector2Array, c: Color) -> void:
+	var idx := Geometry2D.triangulate_polygon(pts)
+	for i in idx:
+		verts.append(pts[i])
+		cols.append(c)
 
 
 func build() -> ArrayMesh:

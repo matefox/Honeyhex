@@ -18,6 +18,11 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var low: bool = Save.data.get("low_fx", false)
+	if low != not visible:
+		visible = not low
+	if low:
+		return
 	t += delta
 	queue_redraw()
 

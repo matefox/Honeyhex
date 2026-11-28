@@ -57,6 +57,10 @@ var best_announced := false
 var goal_color := -1
 var bubble: PanelContainer
 var finger: Node2D
+var snap := {}            # geri alma için son hamleden önceki durum
+var free_boosters := {}   # kazanma serisi hediyeleri (sadece bu bölüm)
+var idle_t := 0.0
+var hint: Node2D
 
 
 func _ready() -> void:
@@ -96,6 +100,11 @@ func _ready() -> void:
 	top_fx.z_index = 2500
 	add_child(top_fx)
 
+	if not endless and seed_override < 0:
+		for b in Save.streak_gifts():
+			free_boosters[b] = int(free_boosters.get(b, 0)) + 1
+	booster_bar.free = free_boosters
+	booster_bar.refresh()
 	_layout()
 	_build_views()
 	resized.connect(_on_resized)
@@ -270,9 +279,14 @@ func _intro() -> void:
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(board_root, "modulate:a", 1.0, 0.35)
 	tw.tween_property(board_root, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if not endless and n > 1 and (n - 1) % 15 == 0 and int(Save.data.get("seen_world", 1)) < (n - 1) / 15 + 1:
+		Save.set_opt("seen_world", (n - 1) / 15 + 1)
+		await _new_world()
 	await _banner()
 	_refill()
 	await get_tree().create_timer(0.35).timeout
+	if not free_boosters.is_empty():
+		await _gift_show()
 	busy = false
 	if n == 1 and not Save.data.get("tutorial_done", false):
 		tut_step = 1
@@ -286,6 +300,9 @@ func _intro() -> void:
 		_show_bubble(Loc.t("color_hint"), 5.0)
 	elif n == 31 and not endless:
 		_show_bubble(Loc.t("crate_hint"), 5.0)
+	elif n >= 3 and not endless and not Save.data.get("boosters_intro", false):
+		Save.set_opt("boosters_intro", true)
+		_booster_intro()
 	if auto_bot:
 		_bot_step()
 
@@ -377,6 +394,9 @@ func _tray_home(i: int) -> Vector2:
 # ---------------- Dokunma ----------------
 
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch:
+		idle_t = 0.0
+		_hide_hint()
 	if busy or ended or popup_open:
 		return
 	if booster_mode != "":
@@ -453,6 +473,8 @@ func _drop() -> void:
 
 func _place(i: int, c: Vector2i) -> void:
 	busy = true
+	_hide_hint()
+	snap = {"board": board.clone(), "tray": tray.duplicate(true), "moves": moves, "score": score}
 	moves += 1
 	moves_l.text = str(moves)
 	var v: StackView = tray_views[i]
@@ -703,6 +725,8 @@ func _big_text(text: String, col: Color, delay: float = 0.0) -> void:
 
 
 func _shake(amount: float) -> void:
+	if Save.data.get("low_fx", false):
+		return
 	var tw := create_tween()
 	for i in 6:
 		var off := Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * amount * (1.0 - i / 6.0)
@@ -827,7 +851,10 @@ func _win() -> void:
 	goal_bar.value = shown_cleared
 	await get_tree().create_timer(0.7).timeout
 	var stars := _stars()
+	var before_chests := Save.chests_ready()
+	Save.set_streak(Save.streak() + 1)
 	Save.complete_level(n, stars)
+	Save.task_add("stars", stars)
 	Save.task_add("win", 1)
 	if stars == 3:
 		Save.task_add("three_star", 1)
@@ -844,6 +871,12 @@ func _win() -> void:
 	p.add(sr)
 	p.add_text(Loc.f("level", n) + " · " + Loc.t("moves") + " " + str(moves), 52, Pal.BROWN_SOFT)
 	p.add(_reward_row(reward))
+	if Save.streak() >= 2:
+		p.add_text(Loc.f("streak", Save.streak()), 46, Color("#E8590C"))
+	if Save.chests_ready() > before_chests:
+		var cl := p.add_text(Loc.t("chest") + "!", 50, Color("#D9853A"))
+		cl.add_theme_constant_override("outline_size", 8)
+		cl.add_theme_color_override("font_outline_color", Color.WHITE)
 	p.add_button(Loc.t("continue"), Pal.GREEN, func(): play_level.emit(n + 1), 620, 160, 72)
 	p.add_button(Loc.t("map"), Pal.BLUE, func(): to_map.emit(), 460, 130, 56)
 	popup_open = true
@@ -891,6 +924,19 @@ func _lose() -> void:
 			_continue_with_space()
 		else:
 			ShopPopups.toast(self, Loc.t("not_enough")))
+	if not snap.is_empty() and Save.booster_count("undo") + int(free_boosters.get("undo", 0)) > 0:
+		var ub := p.add_button("    " + Loc.t("undo") + "  (%d)" % (Save.booster_count("undo") + int(free_boosters.get("undo", 0))),
+			Color("#9B6DFF"), func(): pass, 660, 140, 56)
+		var ui := IconDraw.new()
+		ui.kind = "undo"
+		ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ui.position = Vector2(20, 18)
+		ui.size = Vector2(90, 90)
+		ub.add_child(ui)
+		ub.pressed.connect(func():
+			p.close()
+			popup_open = false
+			_do_undo())
 	p.add_button(Loc.t("retry"), Pal.GREEN, func():
 		Save.lose_life()
 		play_level.emit(n), 620, 150, 68)
@@ -902,6 +948,8 @@ func _lose() -> void:
 
 
 func _confetti() -> void:
+	if Save.data.get("low_fx", false):
+		return
 	for side in [0.15, 0.85]:
 		var p := CPUParticles2D.new()
 		p.position = Vector2(size.x * side, size.y * 0.35)
@@ -966,13 +1014,19 @@ func _on_booster(b: String) -> void:
 	if booster_mode == b:
 		_end_booster()
 		return
-	if Save.booster_count(b) <= 0:
+	if Save.booster_count(b) + int(free_boosters.get(b, 0)) <= 0:
 		popup_open = true
 		var p := ShopPopups.buy_booster(self, b, func(): _on_booster.call_deferred(b))
 		p.closed.connect(func(): popup_open = false)
 		return
 	if b == "shuffle":
 		_do_shuffle()
+		return
+	if b == "undo":
+		if snap.is_empty():
+			ShopPopups.toast(self, Loc.t("undo_d"))
+			return
+		_do_undo()
 		return
 	booster_mode = b
 	swap_first = NONE
@@ -1030,10 +1084,11 @@ func _booster_tap(pos: Vector2) -> void:
 
 
 func _do_hammer(c: Vector2i) -> void:
-	if not Save.use_booster("hammer"):
+	if not _use("hammer"):
 		return
 	Save.task_add("booster", 1)
 	_end_booster()
+	snap = {}
 	busy = true
 	Sfx.play("whoosh", 0.8)
 	await _anim_remove(c)
@@ -1042,10 +1097,11 @@ func _do_hammer(c: Vector2i) -> void:
 
 
 func _do_bomb(c: Vector2i) -> void:
-	if not Save.use_booster("bomb"):
+	if not _use("bomb"):
 		return
 	Save.task_add("booster", 1)
 	_end_booster()
+	snap = {}
 	busy = true
 	var col := board.top(c)
 	Sfx.play("combo", 0.8)
@@ -1058,10 +1114,11 @@ func _do_bomb(c: Vector2i) -> void:
 
 
 func _do_swap(a: Vector2i, b: Vector2i) -> void:
-	if not Save.use_booster("swap"):
+	if not _use("swap"):
 		return
 	Save.task_add("booster", 1)
 	_end_booster()
+	snap = {}
 	busy = true
 	var va: StackView = views.get(a)
 	var vb: StackView = views.get(b)
@@ -1092,9 +1149,10 @@ func _do_swap(a: Vector2i, b: Vector2i) -> void:
 
 
 func _do_shuffle() -> void:
-	if not Save.use_booster("shuffle"):
+	if not _use("shuffle"):
 		return
 	Save.task_add("booster", 1)
+	snap = {}
 	busy = true
 	Sfx.play("whoosh", 1.2)
 	for i in 3:
@@ -1223,3 +1281,231 @@ func _endless_over() -> void:
 	p.add_button(Loc.t("menu"), Pal.BLUE, func(): to_map.emit(), 460, 120, 52)
 	popup_open = true
 	p.open(self)
+
+
+# ---------------- 4. aşama: geri alma, ipucu, hediyeler, tanıtımlar ----------------
+
+## Önce bu bölümün hediyesini, yoksa kayıttaki güçlendiriciyi kullan
+func _use(b: String) -> bool:
+	if int(free_boosters.get(b, 0)) > 0:
+		free_boosters[b] = int(free_boosters[b]) - 1
+		if free_boosters[b] <= 0:
+			free_boosters.erase(b)
+		booster_bar.refresh()
+		return true
+	return Save.use_booster(b)
+
+
+func _do_undo() -> void:
+	if snap.is_empty() or not _use("undo"):
+		return
+	Save.task_add("booster", 1)
+	busy = true
+	ended = false
+	_hide_bubble()
+	Sfx.play("whoosh", 0.7)
+	var tw := create_tween()
+	tw.tween_property(board_root, "modulate:a", 0.35, 0.12)
+	await tw.finished
+	board = snap["board"]
+	board_draw.board = board
+	board_draw.invalidate()
+	tray = snap["tray"]
+	moves = int(snap["moves"])
+	score = int(snap["score"])
+	snap = {}
+	moves_l.text = str(moves)
+	shown_cleared = float(score) if endless else float(board.progress(goal_color))
+	goal_bar.value = shown_cleared
+	_build_views()
+	for i in 3:
+		if tray[i] != null:
+			_make_tray_view(i, true)
+		elif tray_views[i] != null:
+			tray_views[i].queue_free()
+			tray_views[i] = null
+	board_draw.queue_redraw()
+	var tw2 := create_tween()
+	tw2.tween_property(board_root, "modulate:a", 1.0, 0.18)
+	await tw2.finished
+	bee.set_mood("happy")
+	busy = false
+
+
+func _process(delta: float) -> void:
+	if busy or ended or popup_open or drag_i >= 0 or booster_mode != "" or tut_step > 0 or auto_bot:
+		idle_t = 0.0
+		return
+	idle_t += delta
+	if idle_t > 9.0 and hint == null:
+		_show_hint()
+
+
+## Hareketsiz kalınca en iyi hamleyi parmakla göster
+func _show_hint() -> void:
+	var empties := board.empty_cells()
+	var best_s := -1e9
+	var best_i := -1
+	var best_c := NONE
+	for i in 3:
+		if tray[i] == null:
+			continue
+		var top_col := int(tray[i][-1])
+		for c in empties:
+			var tb := board.clone()
+			tb.place(c, tray[i])
+			var sc := float(tb.progress(goal_color) - board.progress(goal_color)) * 8.0 \
+				+ float(tb.cleared - board.cleared) * 2.0 + float(tb.empty_cells().size())
+			for nb in Hex.neighbors(c):
+				if board.has_tiles(nb) and board.top(nb) == top_col:
+					sc += 0.6
+			if sc > best_s:
+				best_s = sc
+				best_i = i
+				best_c = c
+	if best_i < 0:
+		return
+	hint = Finger.new()
+	top_fx.add_child(hint)
+	var from := tray_pos[best_i]
+	var to := board_root.to_global(Hex.to_pixel(best_c, R))
+	board_draw.hover = best_c
+	board_draw.queue_redraw()
+	var h := hint
+	var tw := h.create_tween().set_loops()
+	tw.tween_callback(func(): h.position = from; h.modulate.a = 0.0)
+	tw.tween_property(h, "modulate:a", 1.0, 0.25)
+	tw.tween_property(h, "pressed", 1.0, 0.15)
+	tw.tween_property(h, "position", to + Vector2(0, R * 1.9), 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(h, "pressed", 0.0, 0.15)
+	tw.tween_property(h, "modulate:a", 0.0, 0.3)
+	tw.tween_interval(0.6)
+
+
+func _hide_hint() -> void:
+	if is_instance_valid(hint):
+		hint.queue_free()
+		if drag_i < 0:
+			board_draw.hover = NONE
+			board_draw.queue_redraw()
+	hint = null
+	idle_t = 0.0
+
+
+## Kazanma serisi hediyesi: hediyeler güçlendirici düğmelerine uçar
+func _gift_show() -> void:
+	var holder := Control.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.z_index = 1400
+	add_child(holder)
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 10)
+	holder.add_child(box)
+	box.add_child(UI.label(Loc.t("streak_gift"), 76, Color("#FFE07A"), 18, Color("#B4400C")))
+	box.add_child(UI.label(Loc.f("streak", Save.streak()), 50, Color.WHITE, 12, Color("#B4400C")))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 30)
+	var icons: Array = []
+	for b in free_boosters.keys():
+		var ic := IconDraw.new()
+		ic.kind = b
+		ic.bg = Pal.ORANGE
+		ic.custom_minimum_size = Vector2(130, 130)
+		row.add_child(ic)
+		icons.append([ic, b])
+	box.add_child(row)
+	await get_tree().process_frame
+	box.reset_size()
+	box.position = Vector2(size.x / 2.0 - box.size.x / 2.0, size.y * 0.42 - box.size.y / 2.0)
+	box.pivot_offset = box.size / 2.0
+	box.scale = Vector2(0.4, 0.4)
+	Sfx.play("star", 1.1)
+	var tw := create_tween()
+	tw.tween_property(box, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.9)
+	await tw.finished
+	var last: Tween = null
+	for pair in icons:
+		var ic: IconDraw = pair[0]
+		var btn: Button = booster_bar.buttons[pair[1]]
+		var gp := ic.global_position
+		ic.reparent(holder)
+		ic.global_position = gp
+		var dst := btn.global_position + btn.size / 2.0 - ic.size / 2.0
+		var t2 := create_tween().set_parallel(true)
+		t2.tween_property(ic, "global_position", dst, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		t2.tween_property(ic, "scale", Vector2(0.7, 0.7), 0.45)
+		last = t2
+	var t3 := create_tween()
+	t3.tween_property(box, "modulate:a", 0.0, 0.3)
+	if last:
+		await last.finished
+	Sfx.play("unlock", 1.2, -4.0)
+	for pair in icons:
+		var btn2: Button = booster_bar.buttons[pair[1]]
+		W.burst(self, btn2.global_position + btn2.size / 2.0, Color("#FFC531"), 14, 420, 1.0)
+		UI.bounce(btn2, 1.15)
+		get_tree().create_timer(0.15).timeout.connect(func(): UI.bounce(btn2, 1.0))
+	holder.queue_free()
+
+
+## İlk kez: güçlendiricileri tanıt
+func _booster_intro() -> void:
+	_show_bubble(Loc.t("booster_intro"), 5.0)
+	for i in 3:
+		for b in Save.BOOSTERS:
+			var btn: Button = booster_bar.buttons[b]
+			UI.bounce(btn, 1.15)
+			await get_tree().create_timer(0.09).timeout
+			UI.bounce(btn, 1.0)
+
+
+## Yeni bölgeye geçince kutlama
+func _new_world() -> void:
+	var w := LevelGen.world_of(n)
+	var holder := Control.new()
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.z_index = 1450
+	add_child(holder)
+	var dim := ColorRect.new()
+	dim.color = Color(0.2, 0.1, 0.0, 0.45)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(dim)
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 26)
+	holder.add_child(box)
+	var nb := Bee.new()
+	nb.size_px = 110
+	var bh := Control.new()
+	bh.custom_minimum_size = Vector2(260, 220)
+	nb.position = Vector2(130, 120)
+	bh.add_child(nb)
+	bh.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(bh)
+	var t1 := UI.label(Loc.t("new_world"), 72, Color("#FFE07A"), 18, Pal.BROWN)
+	box.add_child(t1)
+	var rib := UI.ribbon(Loc.t("world_%d" % w), Pal.GREEN)
+	rib.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(rib)
+	await get_tree().process_frame
+	nb.set_mood("wow", 3.0)
+	box.reset_size()
+	box.position = Vector2(size.x / 2.0 - box.size.x / 2.0, size.y * 0.42 - box.size.y / 2.0)
+	box.pivot_offset = box.size / 2.0
+	box.scale = Vector2(0.3, 0.3)
+	dim.modulate.a = 0.0
+	Sfx.play("win", 1.05)
+	_confetti()
+	var tw := create_tween()
+	tw.tween_property(dim, "modulate:a", 1.0, 0.25)
+	tw.parallel().tween_property(box, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(1.9)
+	tw.tween_property(holder, "modulate:a", 0.0, 0.35)
+	await tw.finished
+	holder.queue_free()

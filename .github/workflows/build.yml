@@ -67,7 +67,7 @@ jobs:
       - name: Sürüm numarası
         run: |
           sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/" export_presets.cfg
-          sed -i "s/^version\/name=.*/version\/name=\"0.3.${{ github.run_number }}\"/" export_presets.cfg
+          sed -i "s/^version\/name=.*/version\/name=\"0.4.${{ github.run_number }}\"/" export_presets.cfg
 
       - name: İmza anahtarı
         env:
@@ -94,17 +94,17 @@ jobs:
           ~/godot-bin/godot --headless --path . --export-release "Android" build/Honeyhex.apk
           ls -la build
           test -f build/Honeyhex.apk
-          cp build/Honeyhex.apk "build/Honeyhex-v0.3.${{ github.run_number }}.apk"
+          cp build/Honeyhex.apk "build/Honeyhex-v0.4.${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Honeyhex-v0.3.${{ github.run_number }}
+          name: Honeyhex-v0.4.${{ github.run_number }}
           path: build/Honeyhex-v*.apk
 
       - name: Sürüm yayınla
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.${{ github.run_number }}
-          name: Honeyhex v0.3.${{ github.run_number }}
+          tag_name: v0.4.${{ github.run_number }}
+          name: Honeyhex v0.4.${{ github.run_number }}
           prerelease: true
           files: build/Honeyhex-v*.apk

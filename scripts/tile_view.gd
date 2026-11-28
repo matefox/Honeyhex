@@ -38,3 +38,5 @@ static func draw_prism(ci: CanvasItem, o: Vector2, color_idx: int, radius: float
 	var outline := top.duplicate()
 	outline.append(top[0])
 	ci.draw_polyline(outline, Pal.shade(c, 0.55), 2.5, true)
+	if CbSym.enabled:
+		CbSym.draw_on(ci, o, color_idx, radius)

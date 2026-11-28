@@ -44,9 +44,15 @@ static func safe_top() -> float:
 
 func _ready() -> void:
 	inst = self
+	CbSym.enabled = bool(Save.data.get("colorblind", false))
 	for a in OS.get_cmdline_user_args():
 		if a == "--winter":
 			force_winter = true
+		elif a.begins_with("--lang="):
+			Loc.lang = a.substr(7)
+		elif a == "--cb":
+			CbSym.enabled = true
+	Loc.changed.connect(_on_lang)
 	bg = Bg.new()
 	add_child(bg)
 	ui_root = Control.new()
@@ -128,7 +134,24 @@ func _show(scr: Control) -> void:
 	current = scr
 	if scr.get_script() != GameS:
 		set_theme(0)
+		if scr.get_script() != SplashS:
+			Sfx.music("menu")
+	else:
+		Sfx.music("world3" if scr.get("endless") else "world%d" % LevelGen.world_of(int(scr.get("n"))))
 	ui_root.add_child(scr)
+
+
+## Dil değişince açık ekranı yeni dille yeniden kur
+func _on_lang() -> void:
+	if current == null:
+		return
+	var sc: Script = current.get_script()
+	if sc == MenuS:
+		_show(_make_menu())
+	elif sc == MapS:
+		_show(_make_map())
+	elif sc == HiveS:
+		_show(_make_hive())
 
 
 func _go(scr: Control) -> void:
@@ -250,6 +273,66 @@ func _run_shot() -> void:
 			_show(gb)
 			await get_tree().create_timer(2.8).timeout
 			gb._on_booster("hammer")
+			wait = 0.6
+		"langpick":
+			_show(_make_menu())
+			await get_tree().create_timer(0.3).timeout
+			var sp := SettingsPopup.new().build()
+			sp.open(ui_root)
+			await get_tree().create_timer(0.3).timeout
+			LangPopup.new().build(sp).open(ui_root)
+		"profile", "chest":
+			Save.data["daily_day"] = Save._today()
+			Save.data["level"] = 64
+			for i in range(1, 64):
+				Save.data["stars"][str(i)] = 1 + (i * 7) % 3
+			Save.data["tiles_cleared"] = 12400
+			Save.data["best_combo"] = 5
+			Save.data["endless_best"] = 3200
+			Save.data["levels_won"] = 70
+			Save.data["chests"] = 5
+			_show(_make_map())
+			await get_tree().create_timer(0.8).timeout
+			if what == "profile":
+				ExtraPopups.profile(current)
+			else:
+				var cp := ExtraPopups.chest(current)
+				if steps > 0:
+					await get_tree().create_timer(0.6).timeout
+					var btns: Array = cp.vbox.get_children().filter(func(x): return x is Button)
+					btns[-1].pressed.emit()
+			wait = 1.5
+		"world":
+			Save.data["seen_world"] = 1
+			Save.data["boosters_intro"] = true
+			var gw: Control = _make_game(16)
+			_show(gw)
+			wait = float(steps) / 10.0 if steps > 0 else 1.2
+		"gift":
+			Save.data["streak"] = 3
+			Save.data["boosters_intro"] = true
+			var gg: Control = _make_game(lvl)
+			_show(gg)
+			wait = float(steps) / 10.0 if steps > 0 else 3.2
+		"undo", "hint":
+			Save.data["boosters_intro"] = true
+			var gu2: Control = _make_game(lvl)
+			gu2.seed_override = 1234
+			_show(gu2)
+			await get_tree().create_timer(2.8).timeout
+			if what == "hint":
+				await get_tree().create_timer(9.8).timeout
+			else:
+				gu2.auto_bot = true
+				gu2._bot_step()
+				await get_tree().create_timer(2.0).timeout
+				gu2.auto_bot = false
+				while gu2.busy:
+					await get_tree().process_frame
+				print("after move: moves=", gu2.moves, " stacks=", gu2.views.size(), " undo=", Save.booster_count("undo"))
+				gu2._on_booster("undo")
+				await get_tree().create_timer(1.0).timeout
+				print("after undo: moves=", gu2.moves, " stacks=", gu2.views.size(), " undo=", Save.booster_count("undo"), " busy=", gu2.busy)
 			wait = 0.6
 		"settings":
 			_show(_make_menu())

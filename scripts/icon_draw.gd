@@ -30,7 +30,7 @@ func _draw() -> void:
 				c + Vector2(s * 0.42, s * 0.16), c + Vector2(s * 0.1, s * 0.16), c + Vector2(s * 0.1, s * 0.42)])
 			draw_colored_polygon(_off(pts, 5), sh)
 			draw_colored_polygon(pts, color)
-		"heart", "coin", "star", "hammer", "shuffle", "swap", "bomb", "plus", "gift", "hive", "shop", "check":
+		"heart", "coin", "star", "hammer", "shuffle", "swap", "bomb", "plus", "gift", "hive", "shop", "check", "undo", "chest", "trophy":
 			Icons.draw(self, kind, c, s * 0.62)
 		"close":
 			for a: float in [45.0, -45.0]:

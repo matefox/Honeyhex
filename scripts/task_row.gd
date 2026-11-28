@@ -54,7 +54,10 @@ func _draw() -> void:
 	var font := UI.FONT_BOLD
 	var key := "task_" + str(d["type"])
 	var txt := Loc.t(key) % int(d["target"])
-	draw_string(font, Vector2(28, 58), txt, HORIZONTAL_ALIGNMENT_LEFT, 500, 42, Pal.BROWN)
+	var tfs := 42
+	while tfs > 26 and font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x > 520:
+		tfs -= 2
+	draw_string(font, Vector2(28, 58), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, Pal.BROWN)
 	# ilerleme çubuğu
 	var bar := Rect2(Vector2(28, 92), Vector2(500, 44))
 	var track := UI.box(Color(0.42, 0.24, 0.07, 0.2), 22)
