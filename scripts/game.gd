@@ -46,6 +46,10 @@ var pause_btn: Button
 var tier_pill: Control
 var bee: Bee
 var tut_step := 0
+var booster_bar: BoosterBar
+var booster_mode := ""
+var swap_first := NONE
+var continues := 0
 var bubble: PanelContainer
 var finger: Node2D
 
@@ -94,7 +98,8 @@ func _layout() -> void:
 		sz = get_viewport_rect().size
 	var top := Main.safe_top()
 	var hud_h := 330.0
-	var tray_h := 400.0
+	var tray_h := 350.0
+	var boost_h := 160.0
 	var minp := Vector2(1e9, 1e9)
 	var maxp := Vector2(-1e9, -1e9)
 	for c in lv["cells"]:
@@ -103,16 +108,19 @@ func _layout() -> void:
 		maxp = maxp.max(p)
 	var wu := maxp.x - minp.x + sqrt(3.0) * 1.1
 	var hu := maxp.y - minp.y + 2.0 * Hex.SQ
-	var avail_h := sz.y - top - hud_h - tray_h - 40.0
+	var avail_h := sz.y - top - hud_h - tray_h - boost_h - 30.0
 	R = minf(sz.x * 0.95 / wu, avail_h / (hu + 1.2))
 	R = minf(R, 105.0)
 	T = R * 0.16
 	board_draw.R = R
 	board_draw.T = T
+	board_draw.invalidate()
 	var center_units := (minp + maxp) / 2.0
 	board_origin = Vector2(sz.x / 2.0, top + hud_h + 30.0 + avail_h / 2.0 + R * 0.45) - center_units * R
 	board_root.position = board_origin
-	var ty := sz.y - tray_h * 0.48
+	var ty := sz.y - tray_h * 0.5
+	booster_bar.reset_size()
+	booster_bar.position = Vector2(sz.x / 2.0 - booster_bar.size.x / 2.0, sz.y - tray_h - boost_h + 6.0)
 	for i in 3:
 		tray_pos[i] = Vector2(sz.x * (0.2 + 0.3 * i), ty)
 	_layout_hud(sz, top, hud_h)
@@ -204,6 +212,10 @@ func _build_hud() -> void:
 	bee = Bee.new()
 	bee.size_px = 62
 	add_child(bee)
+	booster_bar = BoosterBar.new()
+	booster_bar.picked.connect(_on_booster)
+	add_child(booster_bar)
+	booster_bar.z_index = 1200
 	for node in [hud_panel, pause_btn, level_l, goal_bar, moves_t, moves_l, tier_pill, bee]:
 		if node != null:
 			node.z_index = 1200
@@ -330,6 +342,10 @@ func _tray_home(i: int) -> Vector2:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if busy or ended or popup_open:
+		return
+	if booster_mode != "":
+		if e is InputEventScreenTouch and e.pressed:
+			_booster_tap(e.position)
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed and drag_i == -1:
@@ -487,7 +503,7 @@ func _anim_move(e: Dictionary) -> void:
 	var to: Vector2i = e["to"]
 	var a: StackView = views[from]
 	var b: StackView = views[to]
-	var base := b.tiles.size()
+	var base := b.colors.size()
 	var cnt := int(e["n"])
 	var last: Tween = null
 	var gap := 0.055 if cnt < 6 else 0.04
@@ -514,7 +530,7 @@ func _anim_move(e: Dictionary) -> void:
 	if last:
 		await last.finished
 	b.update_count()
-	if a.tiles.is_empty():
+	if a.colors.is_empty():
 		views.erase(from)
 		a.queue_free()
 
@@ -546,7 +562,7 @@ func _anim_clear(e: Dictionary, chain: int) -> void:
 	v.update_count()
 	if last:
 		await last.finished
-	if v.tiles.is_empty():
+	if v.colors.is_empty():
 		views.erase(at)
 		v.queue_free()
 	Sfx.play("clear", 1.0 + (chain - 1) * 0.08)
@@ -590,6 +606,7 @@ func _anim_unlock(e: Dictionary) -> void:
 	lock_views.erase(at)
 	Sfx.play("unlock")
 	W.burst(fx, lk.position, Color("#FFD866"), 18, 500, 1.1)
+	board_draw.invalidate()
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(lk, "scale", Vector2(1.4, 1.4), 0.25)
 	tw.tween_property(lk, "modulate:a", 0.0, 0.25)
@@ -720,12 +737,18 @@ func _on_pause() -> void:
 	popup_open = true
 	var p := GamePopup.new()
 	p.set_title(Loc.t("paused"), Pal.ORANGE)
+	if moves > 0:
+		p.add_text(Loc.t("lose_life_warn"), 44, Pal.BROWN_SOFT)
 	p.add_button(Loc.t("resume"), Pal.GREEN, func(): p.close())
-	p.add_button(Loc.t("restart"), Pal.ORANGE, func(): play_level.emit(n))
+	p.add_button(Loc.t("restart"), Pal.ORANGE, func():
+		_quit_penalty()
+		play_level.emit(n))
 	p.add_button(Loc.t("settings"), Pal.BLUE, func():
 		var s := SettingsPopup.new().build()
 		s.open(self))
-	p.add_button(Loc.t("map"), Color("#8A6A45"), func(): to_map.emit())
+	p.add_button(Loc.t("map"), Color("#8A6A45"), func():
+		_quit_penalty()
+		to_map.emit())
 	p.closed.connect(func(): popup_open = false)
 	p.open(self)
 
@@ -748,6 +771,8 @@ func _win() -> void:
 	await get_tree().create_timer(0.7).timeout
 	var stars := _stars()
 	Save.complete_level(n, stars)
+	var reward := 10 + stars * 10 + int(lv["tier"]) * 20
+	Save.add_coins(reward)
 	Sfx.play("win")
 	Sfx.buzz(60)
 	bee.set_mood("happy", 3.0)
@@ -758,6 +783,7 @@ func _win() -> void:
 	sr.custom_minimum_size = Vector2(600, 220)
 	p.add(sr)
 	p.add_text(Loc.f("level", n) + " · " + Loc.t("moves") + " " + str(moves), 52, Pal.BROWN_SOFT)
+	p.add(_reward_row(reward))
 	p.add_button(Loc.t("continue"), Pal.GREEN, func(): play_level.emit(n + 1), 620, 160, 72)
 	p.add_button(Loc.t("map"), Pal.BLUE, func(): to_map.emit(), 460, 130, 56)
 	popup_open = true
@@ -785,8 +811,28 @@ func _lose() -> void:
 	gb.custom_minimum_size = Vector2(660, 120)
 	gb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	p.add(gb)
-	p.add_button(Loc.t("retry"), Pal.GREEN, func(): play_level.emit(n), 620, 160, 72)
-	p.add_button(Loc.t("map"), Pal.BLUE, func(): to_map.emit(), 460, 130, 56)
+	var price := 300 * (continues + 1)
+	var cb := p.add_button(Loc.t("continue_coins") + "  " + str(price), Pal.ORANGE, func(): pass, 660, 150, 58)
+	cb.text = "    " + cb.text
+	var ci := IconDraw.new()
+	ci.kind = "coin"
+	ci.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ci.position = Vector2(14, 22)
+	ci.size = Vector2(84, 84)
+	cb.add_child(ci)
+	cb.pressed.connect(func():
+		if Save.spend_coins(price):
+			continues += 1
+			p.close()
+			_continue_with_space()
+		else:
+			ShopPopups.toast(self, Loc.t("not_enough")))
+	p.add_button(Loc.t("retry"), Pal.GREEN, func():
+		Save.lose_life()
+		play_level.emit(n), 620, 150, 68)
+	p.add_button(Loc.t("map"), Pal.BLUE, func():
+		Save.lose_life()
+		to_map.emit(), 460, 120, 52)
 	popup_open = true
 	p.open(self)
 
@@ -846,3 +892,218 @@ func _bot_step() -> void:
 		var v: StackView = tray_views[best_i]
 		v.scale = Vector2.ONE
 		_place(best_i, best_c)
+
+
+# ---------------- Güçlendiriciler ----------------
+
+func _on_booster(b: String) -> void:
+	if busy or ended or popup_open:
+		return
+	if booster_mode == b:
+		_end_booster()
+		return
+	if Save.booster_count(b) <= 0:
+		popup_open = true
+		var p := ShopPopups.buy_booster(self, b, func(): _on_booster.call_deferred(b))
+		p.closed.connect(func(): popup_open = false)
+		return
+	if b == "shuffle":
+		_do_shuffle()
+		return
+	booster_mode = b
+	swap_first = NONE
+	booster_bar.set_active(b)
+	_show_bubble(Loc.t("tap_two") if b == "swap" else Loc.t("tap_stack"))
+
+
+func _end_booster() -> void:
+	booster_mode = ""
+	swap_first = NONE
+	booster_bar.set_active("")
+	board_draw.hover = NONE
+	_hide_bubble()
+
+
+func _cell_at(pos: Vector2, need_tiles: bool) -> Vector2i:
+	var local := board_root.to_local(pos)
+	var best := NONE
+	var best_d := R * 1.1
+	for c in board.locks.keys():
+		if not board.is_open(c):
+			continue
+		if need_tiles and not board.has_tiles(c):
+			continue
+		# yığın yukarı doğru uzadığı için üst kısmına dokunmayı da say
+		var p := Hex.to_pixel(c, R)
+		var h: float = board.stacks[c].size() * T if board.has_tiles(c) else 0.0
+		var d := minf(local.distance_to(p), local.distance_to(p - Vector2(0, h)))
+		if d < best_d:
+			best_d = d
+			best = c
+	return best
+
+
+func _booster_tap(pos: Vector2) -> void:
+	var b := booster_mode
+	if b == "swap" and swap_first != NONE:
+		var c2 := _cell_at(pos, false)
+		if c2 == NONE or c2 == swap_first:
+			return
+		await _do_swap(swap_first, c2)
+		return
+	var c := _cell_at(pos, true)
+	if c == NONE:
+		return
+	match b:
+		"hammer":
+			await _do_hammer(c)
+		"bomb":
+			await _do_bomb(c)
+		"swap":
+			swap_first = c
+			board_draw.hover = c
+			Sfx.play("pick")
+
+
+func _do_hammer(c: Vector2i) -> void:
+	if not Save.use_booster("hammer"):
+		return
+	_end_booster()
+	busy = true
+	Sfx.play("whoosh", 0.8)
+	await _anim_remove(c)
+	board.hammer(c)
+	busy = false
+
+
+func _do_bomb(c: Vector2i) -> void:
+	if not Save.use_booster("bomb"):
+		return
+	_end_booster()
+	busy = true
+	var col := board.top(c)
+	Sfx.play("combo", 0.8)
+	_shake(18.0)
+	var events := board.bomb(col)
+	await _play(events)
+	for k in views.keys():
+		views[k].update_count()
+	await _after_move()
+
+
+func _do_swap(a: Vector2i, b: Vector2i) -> void:
+	if not Save.use_booster("swap"):
+		return
+	_end_booster()
+	busy = true
+	var va: StackView = views.get(a)
+	var vb: StackView = views.get(b)
+	var pa := Hex.to_pixel(a, R)
+	var pb := Hex.to_pixel(b, R)
+	var tw := create_tween().set_parallel(true)
+	if va:
+		va.z_index = 800
+		tw.tween_property(va, "position", pb, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN_OUT)
+	if vb:
+		vb.z_index = 800
+		tw.tween_property(vb, "position", pa, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN_OUT)
+	Sfx.play("whoosh", 1.3)
+	await tw.finished
+	views.erase(a)
+	views.erase(b)
+	if va:
+		views[b] = va
+		va.z_index = _z_for(b)
+	if vb:
+		views[a] = vb
+		vb.z_index = _z_for(a)
+	var events := board.swap(a, b)
+	await _play(events)
+	for k in views.keys():
+		views[k].update_count()
+	await _after_move()
+
+
+func _do_shuffle() -> void:
+	if not Save.use_booster("shuffle"):
+		return
+	busy = true
+	Sfx.play("whoosh", 1.2)
+	for i in 3:
+		if tray[i] == null:
+			continue
+		var v: StackView = tray_views[i]
+		var tw := create_tween()
+		tw.tween_property(v, "scale", Vector2.ZERO, 0.15)
+		await tw.finished
+		tray[i] = board.gen_stack(rng, lv["stack"])
+		_make_tray_view(i, true)
+	await get_tree().create_timer(0.3).timeout
+	busy = false
+
+
+## Yığını patlatarak kaldırır (hedefe sayılmaz)
+func _anim_remove(c: Vector2i) -> void:
+	var v: StackView = views.get(c)
+	if v == null:
+		return
+	var last: Tween = null
+	var k := 0
+	while not v.colors.is_empty():
+		var col: Color = Pal.TILE[v.colors[-1]]
+		var tile := v.detach_top()
+		var gp := tile.global_position
+		tile.reparent(fx, false)
+		tile.position = fx.to_local(gp)
+		var tw := create_tween()
+		tw.tween_interval(k * 0.03)
+		tw.tween_property(tile, "scale", Vector2(1.2, 1.2), 0.06)
+		tw.tween_callback(func():
+			Sfx.play("pop", 0.8 + k * 0.03, -4.0)
+			W.burst(fx, tile.position, col, 6, 380, 0.8))
+		tw.tween_property(tile, "scale", Vector2.ZERO, 0.1)
+		tw.tween_callback(tile.queue_free)
+		last = tw
+		k += 1
+	v.update_count()
+	if last:
+		await last.finished
+	views.erase(c)
+	v.queue_free()
+	_shake(10.0)
+
+
+## Kaybedince altınla devam: en kalabalık 3 yığını kaldır
+func _continue_with_space() -> void:
+	popup_open = false
+	var cells: Array = []
+	for c in board.stacks.keys():
+		if board.has_tiles(c):
+			cells.append(c)
+	cells.sort_custom(func(x, y): return board.stacks[x].size() > board.stacks[y].size())
+	busy = true
+	await get_tree().create_timer(0.3).timeout
+	for i in mini(3, cells.size()):
+		var c: Vector2i = cells[i]
+		await _anim_remove(c)
+		board.hammer(c)
+	ended = false
+	bee.set_mood("happy")
+	busy = false
+
+
+func _quit_penalty() -> void:
+	if moves > 0 and not ended:
+		Save.lose_life()
+
+
+func _reward_row(amount: int) -> Control:
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 14)
+	var ic := IconDraw.new()
+	ic.kind = "coin"
+	ic.custom_minimum_size = Vector2(90, 90)
+	h.add_child(ic)
+	h.add_child(UI.label("+" + str(amount), 72, Color("#E89E00"), 10, Color.WHITE))
+	return h

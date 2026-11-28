@@ -1,46 +1,67 @@
 class_name Bg
-extends Node2D
-## Ekran arka planı: bal renkli geçiş + soluk petek deseni + uçuşan polenler
+extends ColorRect
+## Ekran arka planı: bal renkli geçiş + soluk petek deseni (ekran kartında çizilir) + uçuşan polenler
 
-var top_color := Pal.BG_TOP
-var bottom_color := Pal.BG_BOTTOM
-var pattern_alpha := 0.07
-var t := 0.0
-var motes: Array = []
+const SHADER := """
+shader_type canvas_item;
+uniform vec4 top_color : source_color;
+uniform vec4 bottom_color : source_color;
+uniform vec2 rect_size = vec2(1080.0, 1920.0);
+uniform float cell = 90.0;
+uniform float line_alpha = 0.07;
+
+const vec2 S = vec2(1.0, 1.7320508);
+
+float hex_dist(vec2 p) {
+	p = abs(p);
+	return max(dot(p, S * 0.5), p.x);
+}
+
+void fragment() {
+	vec4 col = mix(top_color, bottom_color, UV.y);
+	vec2 uv = UV * rect_size / (cell * 1.7320508);
+	vec4 hc = floor(vec4(uv, uv - vec2(0.5, 1.0)) / S.xyxy) + 0.5;
+	vec4 h = vec4(uv - hc.xy * S, uv - (hc.zw + 0.5) * S);
+	vec2 p = dot(h.xy, h.xy) < dot(h.zw, h.zw) ? h.xy : h.zw;
+	float d = hex_dist(p);
+	float px = 2.5 / (cell * 1.7320508);
+	float line = smoothstep(0.5 - px * 1.6, 0.5 - px * 0.4, d);
+	col.rgb = mix(col.rgb, vec3(1.0), line * line_alpha);
+	COLOR = col;
+}
+"""
+
+var top_color := Pal.BG_TOP:
+	set(v):
+		top_color = v
+		_apply()
+var bottom_color := Pal.BG_BOTTOM:
+	set(v):
+		bottom_color = v
+		_apply()
+
+var mat: ShaderMaterial
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = SHADER
+	mat = ShaderMaterial.new()
+	mat.shader = sh
+	material = mat
 
 
 func _ready() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	for i in 26:
-		motes.append([rng.randf(), rng.randf(), rng.randf_range(4, 11), rng.randf_range(0.2, 1.0)])
-	get_viewport().size_changed.connect(queue_redraw)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	resized.connect(_apply)
+	add_child(Motes.new())
+	_apply()
 
 
-func _process(delta: float) -> void:
-	t += delta
-	queue_redraw()
-
-
-func _draw() -> void:
-	var sz := get_viewport_rect().size
-	draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(sz.x, 0), sz, Vector2(0, sz.y)]),
-		PackedColorArray([top_color, top_color, bottom_color, bottom_color]))
-	# petek deseni
-	var r := 90.0
-	var w := r * sqrt(3.0)
-	var h := r * 1.5
-	var rows := int(sz.y / h) + 2
-	var cols := int(sz.x / w) + 2
-	var col := Color(1, 1, 1, pattern_alpha)
-	for j in rows:
-		for i in cols:
-			var c := Vector2(i * w + (w * 0.5 if j % 2 == 1 else 0.0), j * h)
-			var pts := Hex.corners(c, r * 0.92, 1.0)
-			pts.append(pts[0])
-			draw_polyline(pts, col, 5.0, true)
-	# polenler
-	for m in motes:
-		var x: float = fmod(m[0] * sz.x + sin(t * 0.5 + m[1] * 9.0) * 40.0, sz.x)
-		var y: float = fmod(m[1] * sz.y - t * 18.0 * m[3] + sz.y * 4.0, sz.y)
-		draw_circle(Vector2(x, y), m[2], Color(1, 1, 1, 0.35 * m[3]))
+func _apply() -> void:
+	if mat == null:
+		return
+	mat.set_shader_parameter("top_color", top_color)
+	mat.set_shader_parameter("bottom_color", bottom_color)
+	mat.set_shader_parameter("rect_size", size if size.x > 0 else Vector2(1080, 1920))

@@ -27,6 +27,10 @@ static func get_level(n: int) -> Dictionary:
 		shape = 2 + (rng.randi() % 4)
 		if tier > 0 and shape == 5:
 			shape = 3
+	if tier > 0 and n >= 10:
+		shape = 4
+	elif tier == 2:
+		shape = 1
 	for c in Hex.hexagon(3):
 		var d := Hex.dist(c, Vector2i.ZERO)
 		var keep := false
@@ -59,21 +63,21 @@ static func get_level(n: int) -> Dictionary:
 	for i in ncol:
 		palette.append(order[i])
 
-	# --- hedef ---
-	var goal := 40 + n * 6
-	if n <= 2:
-		goal = 20 + n * 10
+	# --- hedef: 1. bölüm 10 dilim, sonra yavaş yavaş artar ---
+	var goal := 10 + (n - 1) * 4
+	if n > 30:
+		goal = 126 + (n - 30) * 3
 	if tier == 1:
-		goal = int(goal * 1.15)
+		goal = int(goal * 1.2)
 	elif tier == 2:
-		goal = int(goal * 1.3)
-	goal = int(round(goal / 10.0) * 10)
+		goal = int(goal * 1.35)
+	goal = int(round(goal / 5.0) * 5)
 
 	# --- yığın ayarları ---
 	var max_tiles := clampi(3 + n / 4, 4, 7)
 	var min_tiles := 2 if n < 12 else 3
 	var max_runs := 1 if n <= 1 else (2 if n < 10 else 3)
-	var help := clampf(0.75 - n * 0.012, 0.3, 0.75) - tier * 0.15
+	var help := clampf(0.75 - n * 0.012, 0.3, 0.75) - tier * 0.2 - (0.15 if tier > 0 and n >= 15 else 0.0)
 
 	# --- kilitli petekler ---
 	var locked: Dictionary = {}
@@ -92,7 +96,7 @@ static func get_level(n: int) -> Dictionary:
 	# --- başlangıç yığınları ---
 	var prefill: Dictionary = {}
 	if n >= 3:
-		var np := mini(2 + n / 3, int(cells.size() * 0.3)) + tier
+		var np := mini(2 + n / 3, int(cells.size() * 0.3)) + tier * 2 + (1 if tier > 0 and n >= 15 else 0)
 		var free: Array = []
 		for c in cells:
 			if not locked.has(c):

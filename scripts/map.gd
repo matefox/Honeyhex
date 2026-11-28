@@ -1,8 +1,9 @@
 extends Control
-## Bölüm haritası: çiçekli yol üzerinde altıgen bölüm düğmeleri
+## Bölüm haritası: çiçekli yol üzerinde altıgen bölüm düğmeleri + üst bilgi + kovan/mağaza
 
 signal start_level(n: int)
 signal back
+signal open_hive
 
 const STEP := 260.0
 const SHOWN := 120
@@ -11,9 +12,11 @@ var scroll: ScrollContainer
 var content: MapContent
 var play_btn: Button
 var back_btn: Button
-var stars_pill: PanelContainer
-var stars_l: Label
+var hive_btn: Button
+var shop_btn: Button
+var top_bar: TopBar
 var bee: Bee
+var show_no_lives := false
 
 
 func _ready() -> void:
@@ -39,30 +42,54 @@ func _ready() -> void:
 	bee.size_px = 70
 	content.add_child(bee)
 
-	back_btn = UI.icon_button("back", Pal.BLUE, 130)
+	# üst şerit
+	var band := Panel.new()
+	band.name = "Band"
+	var bsb := UI.box(Color(1, 0.97, 0.88, 0.9), 0, 0, Color.TRANSPARENT, 0, 12)
+	bsb.corner_radius_bottom_left = 50
+	bsb.corner_radius_bottom_right = 50
+	band.add_theme_stylebox_override("panel", bsb)
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(band)
+	back_btn = UI.icon_button("back", Pal.BLUE, 120)
 	back_btn.pressed.connect(func(): back.emit())
 	add_child(back_btn)
-	stars_pill = PanelContainer.new()
-	var sb := UI.box(Color(0.42, 0.24, 0.07, 0.75), 40)
-	sb.content_margin_left = 90
-	sb.content_margin_right = 40
-	stars_pill.add_theme_stylebox_override("panel", sb)
-	stars_l = UI.label(str(Save.total_stars()), 64, Color.WHITE, 8, Pal.BROWN)
-	stars_pill.add_child(stars_l)
-	stars_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(stars_pill)
-	var star_icon := StarIcon.new()
-	star_icon.position = Vector2(48, 50)
-	stars_pill.add_child(star_icon)
+	top_bar = TopBar.new()
+	top_bar.shop_pressed.connect(_open_shop)
+	top_bar.lives_pressed.connect(_open_shop)
+	add_child(top_bar)
 
-	play_btn = UI.button(Loc.f("level", Save.unlocked()), 84, Pal.GREEN, 640, 180)
+	play_btn = UI.button(Loc.f("level", Save.unlocked()), 76, Pal.GREEN, 560, 170)
 	play_btn.pressed.connect(func(): _on_level(mini(Save.unlocked(), SHOWN)))
 	add_child(play_btn)
+	hive_btn = _side_button("hive", Loc.t("hive"))
+	hive_btn.pressed.connect(func(): open_hive.emit())
+	shop_btn = _side_button("shop", Loc.t("shop"))
+	shop_btn.pressed.connect(_open_shop)
 	resized.connect(_layout)
 	_layout()
 	await get_tree().process_frame
 	_layout()
 	_scroll_to_current()
+	await get_tree().create_timer(0.45).timeout
+	if show_no_lives:
+		ShopPopups.no_lives(self)
+	elif Save.daily_available():
+		ShopPopups.daily(self)
+
+
+func _side_button(icon: String, text: String) -> Button:
+	var b := UI.icon_button(icon, Color("#FFB414"), 150)
+	var l := UI.label(text, 34, Color.WHITE, 8, Pal.BROWN)
+	l.position = Vector2(-20, 128)
+	l.size = Vector2(190, 50)
+	b.add_child(l)
+	add_child(b)
+	return b
+
+
+func _open_shop() -> void:
+	ShopPopups.shop(self)
 
 
 func _layout() -> void:
@@ -71,13 +98,19 @@ func _layout() -> void:
 	content.size = content.custom_minimum_size
 	content.layout_nodes()
 	var top := Main.safe_top()
+	var band: Panel = get_node("Band")
+	band.position = Vector2(0, -20)
+	band.size = Vector2(sz.x, top + 200)
 	back_btn.size = back_btn.custom_minimum_size
-	back_btn.position = Vector2(40, top + 40)
-	stars_pill.size = Vector2(0, 0)
-	stars_pill.reset_size()
-	stars_pill.position = Vector2(sz.x - stars_pill.size.x - 40, top + 50)
+	back_btn.position = Vector2(34, top + 34)
+	top_bar.reset_size()
+	top_bar.position = Vector2(sz.x - top_bar.size.x - 30, top + 50)
 	play_btn.size = play_btn.custom_minimum_size
 	play_btn.position = Vector2(sz.x / 2.0 - play_btn.size.x / 2.0, sz.y - play_btn.size.y - 90)
+	hive_btn.size = hive_btn.custom_minimum_size
+	hive_btn.position = Vector2(40, sz.y - 300)
+	shop_btn.size = shop_btn.custom_minimum_size
+	shop_btn.position = Vector2(sz.x - 190, sz.y - 300)
 	var cur := mini(Save.unlocked(), SHOWN)
 	bee.position = content.node_pos(cur) + Vector2(110, -120)
 

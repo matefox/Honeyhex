@@ -181,3 +181,44 @@ func gen_stack(rng: RandomNumberGenerator, p: Dictionary) -> Array:
 		for i in sizes[r]:
 			out.append(picked[r])
 	return out
+
+
+# ---------- Güçlendiriciler ----------
+
+## Çekiç: yığını tamamen kaldırır (hedefe sayılmaz)
+func hammer(c: Vector2i) -> int:
+	var n: int = stacks[c].size()
+	stacks[c] = []
+	return n
+
+
+## Takas: iki yığının yerini değiştirir, sonra ikisi için akışları çözer
+func swap(a: Vector2i, b: Vector2i) -> Array:
+	var tmp: Array = stacks[a]
+	stacks[a] = stacks[b]
+	stacks[b] = tmp
+	var events := resolve(a)
+	events.append_array(resolve(b))
+	return events
+
+
+## Renk bombası: bu renk hangi yığının tepesindeyse patlar (hedefe sayılır)
+func bomb(col: int) -> Array:
+	var events: Array = []
+	var touched: Array[Vector2i] = []
+	for c in stacks.keys():
+		if has_tiles(c) and top(c) == col:
+			var n := run_len(c)
+			for i in n:
+				stacks[c].pop_back()
+			cleared += n
+			events.append({"t": "clear", "at": c, "n": n, "color": col})
+			for nb in Hex.neighbors(c):
+				if locks.has(nb) and int(locks[nb]) > 0:
+					locks[nb] = int(locks[nb]) - 1
+					events.append({"t": "unlock", "at": nb, "left": locks[nb]})
+			touched.append(c)
+	for c in touched:
+		if has_tiles(c):
+			events.append_array(resolve(c))
+	return events

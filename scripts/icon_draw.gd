@@ -5,12 +5,16 @@ extends Control
 var kind := "pause"
 var color := Color.WHITE
 var hole := Color.TRANSPARENT
+var bg := Color.TRANSPARENT
 
 
 func _draw() -> void:
 	var c := size / 2.0
 	var s: float = min(size.x, size.y) * 0.5
 	var sh := Color(0, 0, 0, 0.18)
+	if bg.a > 0.0:
+		draw_circle(c + Vector2(0, 5), s * 0.92, Pal.shade(bg, 0.7))
+		draw_circle(c, s * 0.92, bg)
 	match kind:
 		"pause":
 			for dx: float in [-0.22, 0.22]:
@@ -26,6 +30,8 @@ func _draw() -> void:
 				c + Vector2(s * 0.42, s * 0.16), c + Vector2(s * 0.1, s * 0.16), c + Vector2(s * 0.1, s * 0.42)])
 			draw_colored_polygon(_off(pts, 5), sh)
 			draw_colored_polygon(pts, color)
+		"heart", "coin", "star", "hammer", "shuffle", "swap", "bomb", "plus", "gift", "hive", "shop", "check":
+			Icons.draw(self, kind, c, s * 0.62)
 		"close":
 			for a: float in [45.0, -45.0]:
 				var d := Vector2.from_angle(deg_to_rad(a)) * s * 0.42

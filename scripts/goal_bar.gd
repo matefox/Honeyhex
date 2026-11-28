@@ -37,7 +37,7 @@ func _draw() -> void:
 		hl.set_corner_radius_all(int(r * 0.4))
 		draw_style_box(hl, Rect2(fill.position + Vector2(r * 0.5, 4), Vector2(maxf(fill.size.x - r, 2), fill.size.y * 0.25)))
 	# yazı
-	var txt := "%d / %d" % [int(value), int(goal)]
+	var txt := "%d / %d" % [mini(int(value), int(goal)), int(goal)]
 	var fs := int(h * 0.42)
 	var font := UI.FONT_BOLD
 	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x

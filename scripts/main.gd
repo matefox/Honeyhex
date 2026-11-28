@@ -6,6 +6,7 @@ const SplashS := preload("res://scripts/splash.gd")
 const MenuS := preload("res://scripts/menu.gd")
 const MapS := preload("res://scripts/map.gd")
 const GameS := preload("res://scripts/game.gd")
+const HiveS := preload("res://scripts/hive.gd")
 
 var bg: Bg
 var ui_root: Control
@@ -59,18 +60,37 @@ func _make_menu() -> Control:
 	return m
 
 
-func _make_map() -> Control:
+func _make_map(no_lives := false) -> Control:
 	var m: Control = MapS.new()
-	m.start_level.connect(func(lvl: int): _go(_make_game(lvl)))
+	m.start_level.connect(_start_level)
 	m.back.connect(func(): _go(_make_menu()))
+	m.open_hive.connect(func(): _go(_make_hive()))
+	m.show_no_lives = no_lives
 	return m
+
+
+func _make_hive() -> Control:
+	var h: Control = HiveS.new()
+	h.back.connect(func(): _go(_make_map()))
+	return h
+
+
+## Can varsa bölümü başlat, yoksa haritada "can bitti" penceresi
+func _start_level(lvl: int) -> void:
+	if Save.lives() <= 0:
+		if current and current.get_script() == MapS:
+			ShopPopups.no_lives(ui_root)
+		else:
+			_go(_make_map(true))
+		return
+	_go(_make_game(lvl))
 
 
 func _make_game(lvl: int) -> Control:
 	var g: Control = GameS.new()
 	g.n = lvl
 	g.to_map.connect(func(): _go(_make_map()))
-	g.play_level.connect(func(x: int): _go(_make_game(x)))
+	g.play_level.connect(_start_level)
 	return g
 
 
@@ -132,10 +152,74 @@ func _run_shot() -> void:
 			get_viewport().transparent_bg = true
 			wait = 0.4
 		"map":
+			Save.data["daily_day"] = Save._today()
 			Save.data["level"] = lvl
 			for i in range(1, lvl):
 				Save.data["stars"][str(i)] = 1 + (i * 7) % 3
 			_show(_make_map())
+		"hive":
+			for i in range(1, 15):
+				Save.data["stars"][str(i)] = 3
+			Save.data["hive"] = [0, 2, 4, 8]
+			Save.data["stars_spent"] = 13
+			_show(_make_hive())
+		"daily":
+			Save.data["daily_day"] = Save._today() - 1
+			Save.data["daily_streak"] = 3
+			_show(_make_map())
+			wait = 1.6
+		"shop":
+			Save.data["daily_day"] = Save._today()
+			Save.data["lives"] = 3
+			Save.data["life_time"] = Save._now() - 600
+			_show(_make_map())
+			await get_tree().create_timer(0.8).timeout
+			ShopPopups.shop(current)
+		"nolives":
+			Save.data["daily_day"] = Save._today()
+			Save.data["lives"] = 0
+			Save.data["life_time"] = Save._now() - 400
+			_show(_make_map(true))
+			wait = 1.8
+		"boostuse":
+			var gu: Control = _make_game(lvl)
+			gu.seed_override = 77
+			_show(gu)
+			await get_tree().create_timer(2.8).timeout
+			var cells: Array = []
+			for c in gu.board.stacks.keys():
+				if gu.board.has_tiles(c):
+					cells.append(c)
+			print("stacks before: ", cells.size(), " cleared ", gu.board.cleared)
+			gu._on_booster("hammer")
+			await gu._booster_tap(gu.board_root.to_global(Hex.to_pixel(cells[0], gu.R)))
+			print("after hammer: busy=", gu.busy, " cleared ", gu.board.cleared)
+			gu._on_booster("bomb")
+			var c2: Vector2i = cells[1]
+			await gu._booster_tap(gu.board_root.to_global(Hex.to_pixel(c2, gu.R)))
+			print("after bomb: cleared ", gu.board.cleared, " busy=", gu.busy)
+			gu._on_booster("swap")
+			var a: Vector2i = Vector2i(999, 999)
+			var b: Vector2i = Vector2i(999, 999)
+			for c in gu.board.stacks.keys():
+				if gu.board.has_tiles(c) and a == Vector2i(999, 999):
+					a = c
+				elif gu.board.is_empty_cell(c) and b == Vector2i(999, 999):
+					b = c
+			await gu._booster_tap(gu.board_root.to_global(Hex.to_pixel(a, gu.R)))
+			await gu._booster_tap(gu.board_root.to_global(Hex.to_pixel(b, gu.R)))
+			print("after swap: busy=", gu.busy)
+			gu._on_booster("shuffle")
+			await get_tree().create_timer(1.2).timeout
+			print("after shuffle: busy=", gu.busy, " boosters ", Save.data["boosters"], " coins ", Save.coins())
+			wait = 0.5
+		"boost":
+			var gb: Control = _make_game(lvl)
+			gb.seed_override = 77
+			_show(gb)
+			await get_tree().create_timer(2.8).timeout
+			gb._on_booster("hammer")
+			wait = 0.6
 		"settings":
 			_show(_make_menu())
 			await get_tree().create_timer(0.3).timeout
@@ -166,6 +250,26 @@ func _run_shot() -> void:
 				g.auto_bot = false
 				Engine.time_scale = 1.0
 				wait = float(parts[3]) if parts.size() > 3 else 0.2
+	if OS.get_cmdline_user_args().has("--perf"):
+		var t_proc := 0.0
+		var frames := 0
+		var t0 := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - t0 < 3000:
+			await get_tree().process_frame
+			t_proc += Performance.get_monitor(Performance.TIME_PROCESS)
+			frames += 1
+		var counts := {}
+		var stack := [get_tree().root]
+		while not stack.is_empty():
+			var nd: Node = stack.pop_back()
+			var k := nd.get_class() + ("/" + str(nd.get_script().get_global_name()) if nd.get_script() else "")
+			counts[k] = int(counts.get(k, 0)) + 1
+			for ch in nd.get_children():
+				stack.append(ch)
+		print("NODES ", counts)
+		print("PERF %s fps=%d frames=%d avg_process_ms=%.2f draw_calls=%d objects=%d" % [shot, Engine.get_frames_per_second(), frames,
+			t_proc / frames * 1000.0, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)])
 	await get_tree().create_timer(wait).timeout
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
