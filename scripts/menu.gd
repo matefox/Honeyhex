@@ -11,6 +11,7 @@ var play_btn: Button
 var title_l: Label
 var gear: Button
 var endless_btn: Button
+var from_intro := false  # giriş ekranından gelindiyse düğmeler yumuşakça belirir
 
 
 func _ready() -> void:
@@ -37,6 +38,10 @@ func _ready() -> void:
 	resized.connect(_layout)
 	Loc.changed.connect(func(): play_btn.text = Loc.t("play"))
 	_layout()
+	if from_intro:
+		for b in [play_btn, endless_btn, gear]:
+			b.modulate.a = 0.0
+			create_tween().tween_property(b, "modulate:a", 1.0, 0.3)
 	# OYNA düğmesi nefes alır
 	var tw := create_tween().set_loops()
 	tw.tween_property(play_btn, "scale", Vector2(1.05, 1.05), 0.7).set_trans(Tween.TRANS_SINE)

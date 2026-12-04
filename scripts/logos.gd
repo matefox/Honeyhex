@@ -1,36 +1,5 @@
 class_name Logos
-## Matefox ve Honeyhex logoları
-
-
-## Matefox: geometrik tilki başı
-static func draw_fox(ci: CanvasItem, c: Vector2, s: float) -> void:
-	var orange := Color("#FF7A1A")
-	var dark := Color("#C9500A")
-	var navy := Color("#22223B")
-	var p := func(x: float, y: float) -> Vector2: return c + Vector2(x, y) * s
-	# gölge
-	var head := PackedVector2Array([p.call(-1.0, -0.55), p.call(-0.78, -1.15), p.call(-0.32, -0.68),
-		p.call(0.32, -0.68), p.call(0.78, -1.15), p.call(1.0, -0.55), p.call(0.62, 0.22), p.call(0.0, 0.9),
-		p.call(-0.62, 0.22)])
-	var sh := PackedVector2Array()
-	for v in head:
-		sh.append(v + Vector2(0, s * 0.08))
-	ci.draw_colored_polygon(sh, Color(0, 0, 0, 0.12))
-	ci.draw_colored_polygon(head, orange)
-	# iç kulaklar
-	ci.draw_colored_polygon(PackedVector2Array([p.call(-0.82, -0.62), p.call(-0.74, -0.98), p.call(-0.46, -0.66)]), dark)
-	ci.draw_colored_polygon(PackedVector2Array([p.call(0.82, -0.62), p.call(0.74, -0.98), p.call(0.46, -0.66)]), dark)
-	# beyaz yanaklar
-	ci.draw_colored_polygon(PackedVector2Array([p.call(-1.0, -0.55), p.call(-0.2, 0.18), p.call(0.0, 0.9),
-		p.call(-0.62, 0.22)]), Color.WHITE)
-	ci.draw_colored_polygon(PackedVector2Array([p.call(1.0, -0.55), p.call(0.2, 0.18), p.call(0.0, 0.9),
-		p.call(0.62, 0.22)]), Color.WHITE)
-	# gözler + burun
-	ci.draw_circle(p.call(-0.36, -0.2), s * 0.09, navy)
-	ci.draw_circle(p.call(0.36, -0.2), s * 0.09, navy)
-	ci.draw_circle(p.call(-0.39, -0.23), s * 0.03, Color.WHITE)
-	ci.draw_circle(p.call(0.33, -0.23), s * 0.03, Color.WHITE)
-	ci.draw_colored_polygon(PackedVector2Array([p.call(-0.13, 0.66), p.call(0.13, 0.66), p.call(0.0, 0.86)]), navy)
+## Honeyhex logosu
 
 
 ## Honeyhex başlığı için arka plandaki altıgen kümesi

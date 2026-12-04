@@ -3,6 +3,7 @@ extends Node
 ## Ekran yöneticisi: açılış -> menü -> harita -> oyun
 
 const SplashS := preload("res://scripts/splash.gd")
+const IntroS := preload("res://scripts/intro.gd")
 const MenuS := preload("res://scripts/menu.gd")
 const MapS := preload("res://scripts/map.gd")
 const GameS := preload("res://scripts/game.gd")
@@ -75,7 +76,19 @@ func _ready() -> void:
 		_run_shot()
 		return
 	_show(SplashS.new())
-	current.done.connect(func(): _go(_make_menu()))
+	current.done.connect(_show_intro)
+
+
+## Matefox logosundan sonra Honeyhex girişi; bitince menüye fark edilmeden geçilir
+func _show_intro() -> void:
+	var intro: Control = IntroS.new()
+	_show(intro)
+	intro.done.connect(func():
+		var m := _make_menu()
+		m.set("t", intro.get("t"))
+		m.set("from_intro", true)
+		_show(m)
+	)
 
 
 func _make_menu() -> Control:
