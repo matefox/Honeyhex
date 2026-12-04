@@ -106,5 +106,6 @@ jobs:
         with:
           tag_name: v0.4.${{ github.run_number }}
           name: Honeyhex v0.4.${{ github.run_number }}
-          prerelease: true
+          prerelease: false
+          make_latest: true
           files: build/Honeyhex-v*.apk
